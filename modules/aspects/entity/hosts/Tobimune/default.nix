@@ -1,4 +1,5 @@
-# mini-pc：常驻的 server（sshd、永不休眠，见 inventory.nix），同时接显示器当 niri 桌面用。
+# mini-pc：常驻的 server（sshd、永不休眠、开机自动登录，见 inventory.nix），同时接显示器当 niri 桌面用，
+# 并经 Sunshine 供 Mac 上的 Moonlight 远程访问（仅 Tailscale）。
 #
 # host 上的 include 一次喂两侧，见 Enten/default.nix。
 #
@@ -13,6 +14,7 @@
     den.aspects.system.hardware.bluetooth
     den.aspects.desktop
     den.aspects.app
+    den.aspects.service.remote.sunshine
   ];
 
   den.aspects.Tobimune.nixos =

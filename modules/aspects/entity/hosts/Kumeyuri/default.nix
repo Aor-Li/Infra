@@ -13,6 +13,7 @@
     den.aspects.dev.editor.vscode
     den.aspects.dev.editor.cursor
     den.aspects.service.remote.rustdesk
+    den.aspects.app.remote.moonlight
     den.aspects."aor@turbo-ai".provides.ssh
     den.aspects."aor@ali-cloud".provides.ssh
     den.aspects.dev.shell.multiplexer.rex
