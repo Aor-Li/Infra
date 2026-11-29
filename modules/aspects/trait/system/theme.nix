@@ -15,6 +15,12 @@ let
         base16Scheme = "${pkgs.base16-schemes}/share/themes/catppuccin-mocha.yaml";
 
         fonts = {
+          # 默认的 DejaVu Sans 没有中文，中文全靠 fallback 拼字形，中西文字重、基线都对不齐。
+          # 更纱 UI 是 Inter + 思源黑体的合成，为界面字号调过，system/fonts 里已经装了。
+          sansSerif = {
+            package = pkgs.sarasa-gothic;
+            name = "Sarasa UI SC";
+          };
           monospace = {
             package = pkgs.nerd-fonts.caskaydia-cove;
             name = "CaskaydiaCove Nerd Font";

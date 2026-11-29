@@ -7,8 +7,28 @@
 
     homeManager =
       { lib, pkgs, ... }:
-      lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
-        home.packages = [ pkgs.moonlight-qt ];
-      };
+      lib.mkMerge [
+        (lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
+          home.packages = [ pkgs.moonlight-qt ];
+        })
+
+        # 串流参数。键名与默认值见 moonlight-qt 的 app/settings/streamingpreferences.cpp。
+        # 同一个 plist 里还存着配对状态（hosts.* / uniqueid / 客户端证书）；HM 用 `defaults import`
+        # 按键合并写入，只覆盖这里列出的键，不会清掉配对。每次 switch 都会改回这里的值，
+        # 在 GUI 里改的同名设置会被覆盖。
+        (lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
+          targets.darwin.defaults."com.moonlight-stream.Moonlight" = {
+            # 默认 1920×1080：Sunshine 先把主机的 2560×1440 缩小，Mac 再放大，文字全糊。
+            # 和主机（Tobimune 的显示器）原生分辨率对齐，两端都不缩放。
+            width = 2560;
+            height = 1440;
+            fps = 60;
+            # 默认按分辨率算出的码率（1080p60 约 15 Mbps）压桌面文字明显不够；单位 kbps
+            bitrate = 50000;
+            # 否则在 GUI 里动一下分辨率 / 帧率，码率就被重算回默认值
+            autoadjustbitrate = false;
+          };
+        })
+      ];
   };
 }

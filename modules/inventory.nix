@@ -54,6 +54,10 @@
     settings.system.power.sleep.neverSleep = true;
     # Sunshine 只能抓已登录的图形会话：重启后直接进 niri，远程桌面不用先 ssh 进去登录
     settings.desktop.session.display-manager.autoLogin = true;
+    # 没接网线、走 Wi-Fi 做串流主机：省电模式让到同网段 Mac 的 RTT 抖到 40–160ms
+    settings.network.core.wifiPowerSave = false;
+    # LG UltraGear 1440p IPS（约 100 PPI），灰度抗锯齿下文字发虚
+    settings.system.fonts.subpixel = "rgb";
   };
 
   ##########################################
