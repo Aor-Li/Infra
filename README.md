@@ -21,7 +21,7 @@ modules/
 ├── meta/           # 框架层：schema（host / home 的选项）与 aspect-settings
 └── aspects/
     ├── default/    # 基线：所有实体都吃到的 den.default
-    ├── entity/     # 谁：hosts/、users/ 与 homes/（standalone），只声明身份 + include 哪些 trait
+    ├── entity/     # 谁：hosts/、users/、homes/（standalone）与 devices/（外部设备）
     └── trait/      # 配什么：nix / system / network / security / desktop / dev / app / service
 ```
 
@@ -41,9 +41,10 @@ modules/
 
 ## Tailscale 私有网络
 
-五台 NixOS / Darwin 主机显式 include Tailscale；配置与登录验收步骤见
-[Tailscale 入网指南](docs/network/tailscale.md)。
-[绿联 NAS](devices/ugreen-nas/README.md) 作为外部设备记录，已完成入网和连通检查。
+五台 NixOS / Darwin 主机显式 include Tailscale；配置与首次登录步骤见
+[`trait/network/vpn/tailscale.nix`](modules/aspects/trait/network/vpn/tailscale.nix) 的注释。
+绿联 NAS 作为外部设备记录在
+[`entity/devices/ugreen-nas`](modules/aspects/entity/devices/ugreen-nas/compose.yaml)。
 
 ## 常用命令
 

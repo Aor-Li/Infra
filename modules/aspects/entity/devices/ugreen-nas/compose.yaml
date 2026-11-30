@@ -1,0 +1,47 @@
+# 绿联 NAS（DXP4800 Pro，x86_64，UGOS Pro）上的 Tailscale 容器。
+#
+# 这是一台外部设备：不由 NixOS / nix-darwin 管理，不在 inventory.nix 里，不生成任何配置。
+# 本目录只记录它的身份和让它入网所需的这份 Compose。
+#
+#   Tailscale 设备名   ugreen-nas（ugreen-nas.taila9b4a0.ts.net，100.110.96.22）
+#   局域网地址         192.168.3.127
+#   管理网页           http://ugreen-nas.taila9b4a0.ts.net:9999/
+#   FreshRSS           http://ugreen-nas.taila9b4a0.ts.net:18080/（只有 HTTP）
+#   SMB                smb://ugreen-nas.taila9b4a0.ts.net（NAS 原账号；未配置挂载）
+#   SSH                Tailscale 地址上 TCP 22 拒绝连接
+#
+# 部署：
+#   1. NAS 开启 SSH 后确认 TUN 可用：test -c /dev/net/tun && echo TUN_OK
+#   2. UGOS 的 Docker → 项目 → 创建，项目名 tailscale，粘贴本文件。
+#   3. 在日志里找登录链接，用与其他设备相同的 Tailscale 账号授权。日志里没有链接时：
+#        sudo docker exec -it tailscale tailscale up --hostname=ugreen-nas --accept-dns=false
+#   4. 验证：sudo docker exec tailscale tailscale status
+#
+# 设备身份保存在 tailscale-state 卷里。更新镜像时保留这个卷，不要执行 docker compose down -v，
+# 否则会在 tailnet 里产生一个重复的设备。卷里有凭据，不进仓库。
+#
+# 镜像用 GHCR 而不是 Docker Hub：NAS 所在网络访问 registry-1.docker.io 超时。GHCR 也拉不下来时
+# 要解决的是 Docker daemon 的网络，给容器设 HTTP 代理没有用。
+#
+# 只提供 NAS 本机的访问，不宣告局域网子网，也不做出口节点。
+services:
+  tailscale:
+    image: ghcr.io/tailscale/tailscale:stable
+    container_name: tailscale
+    hostname: ugreen-nas
+    network_mode: host
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      TS_HOSTNAME: ugreen-nas
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "false"
+      TS_AUTH_ONCE: "true"
+      TS_EXTRA_ARGS: --accept-dns=false
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+volumes:
+  tailscale-state:

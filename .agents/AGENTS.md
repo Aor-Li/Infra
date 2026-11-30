@@ -17,9 +17,17 @@ modules/
 ├── inventory.nix  设备清单：声明所有 host / user / home
 └── aspects/
     ├── default/   基线：所有实体都吃到的 den.default
-    ├── entity/    谁：hosts/、users/ 与 homes/（standalone），只声明身份 + include 哪些 trait
+    ├── entity/    谁：hosts/、users/、homes/（standalone）与 devices/，只声明身份 + include 哪些 trait
     └── trait/     配什么：唯一定义能力的地方
 ```
+
+**仓库根目录只放**：flake 入口（`flake.nix`、`flake.lock`）、`modules/`、`README.md`、`AGENTS.md`、
+`scripts/`（仅限 nix 可用之前要运行的引导脚本）、`docs/adr/`。其余一律进 `modules/` 并找到 owner。
+说明性文字以注释形式写在最深的相关 `.nix` 文件里，不新建 README，局部术语也定义在那里，不建全局术语表；
+需要独立版本的依赖声明为额外的 flake input，不构成放在 `modules/` 之外的理由。
+
+`entity/devices/` 放不受 nix 管理的外部设备（如 NAS）：不出现在 `inventory.nix` 里，不生成任何配置，
+只记录身份与让它入网所需的载荷；需要连接它时，在该目录提供连接 aspect，做法与 `homes/` 相同。
 
 `entity` / `trait` 这一层**不参与属性路径**——`trait/dev/dev.nix` 声明的是
 `den.aspects.dev`，`entity/hosts/Enten.nix` 声明的是 `den.aspects.Enten`。
