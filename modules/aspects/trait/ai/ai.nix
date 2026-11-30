@@ -1,8 +1,14 @@
-# 关掉它你会失去：所有 AI agent 本体与各自的私有配置。
+# 关掉它你会失去：所有 AI 能力——agent 程序本体、账号切换，以及将来的角色定义。
 #
-# 一个 agent 一个叶子。skill / prompt 等资产不在这里统一分发，由各 agent 按自己
-# 默认的方式管理（如 Claude 的插件市场）——共享目录会让各家的私有写入与扫描规则
-# 互相干扰。
+# 问：AI 能力的哪一部分？
+#   harness/  agent 程序本体，一个 harness 一个叶子
+#   account/  订阅账号的保存与切换
+#   role/     （尚未建立）与 harness 无关的角色定义：指令、skill、权限。
+#             由各 harness 渲染成自己的格式；默认角色常驻为用户级配置，其余角色只在 Env 里生效。
+#
+# skill / prompt 等资产目前仍由各 harness 按自己默认的方式管理（如 Claude 的插件市场）。
+# role/ 落地后，Infra 也只写它声明拥有的文件，不接管 harness 的整个配置目录——
+# 共享目录会让各家的私有写入与扫描规则互相干扰。
 { den, ... }:
 {
   flake-file.inputs.llm-agents.url = "github:numtide/llm-agents.nix";
@@ -11,7 +17,7 @@
     flake = false;
   };
 
-  den.aspects.dev.ai =
+  den.aspects.ai =
     let
       # llm-agents 里的 codex 是 Rust 包，没有 numtide 的缓存就得从源码编译。
       cache.nix.settings = {
@@ -36,11 +42,8 @@
         lib.mkIf (osConfig == null) cache;
 
       includes = [
-        den.aspects.dev.ai.caam
-        den.aspects.dev.ai.claude
-        den.aspects.dev.ai.codex
-        den.aspects.dev.ai.opencode
-        den.aspects.dev.ai.pi
+        den.aspects.ai.harness
+        den.aspects.ai.account
       ];
     };
 }

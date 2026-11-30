@@ -3,11 +3,11 @@
 {
   # 桌面客户端用的是 chatgpt cask（ChatGPT.app，bundle id 已是 com.openai.codex）；
   # 另一个 codex-app cask 装的是独立的 Codex.app，两者别同时装。
-  den.aspects.dev.ai.codex.darwin = {
+  den.aspects.ai.harness.codex.darwin = {
     homebrew.casks = [ "chatgpt" ];
   };
 
-  den.aspects.dev.ai.codex.homeManager =
+  den.aspects.ai.harness.codex.homeManager =
     { pkgs, lib, ... }:
     let
       inherit (pkgs.stdenv.hostPlatform) system;

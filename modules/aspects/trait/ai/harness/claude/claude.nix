@@ -1,11 +1,11 @@
 # 关掉它你会失去：Claude Code CLI 本体、Claude 桌面客户端、Matt Pocock skills，以及终端里后台任务的运行指示。
 { inputs, ... }:
 {
-  den.aspects.dev.ai.claude.darwin = {
+  den.aspects.ai.harness.claude.darwin = {
     homebrew.casks = [ "claude" ];
   };
 
-  den.aspects.dev.ai.claude.homeManager =
+  den.aspects.ai.harness.claude.homeManager =
     { pkgs, lib, ... }:
     let
       inherit (pkgs.stdenv.hostPlatform) system;

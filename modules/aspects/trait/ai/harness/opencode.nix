@@ -1,11 +1,11 @@
 # 关掉它你会失去：OpenCode CLI 本体与桌面客户端。
 { inputs, ... }:
 {
-  den.aspects.dev.ai.opencode.darwin = {
+  den.aspects.ai.harness.opencode.darwin = {
     homebrew.casks = [ "opencode-desktop" ];
   };
 
-  den.aspects.dev.ai.opencode.homeManager =
+  den.aspects.ai.harness.opencode.homeManager =
     { pkgs, ... }:
     let
       inherit (pkgs.stdenv.hostPlatform) system;

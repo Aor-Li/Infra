@@ -84,7 +84,7 @@ trait 里只对 standalone 成立的配置（自己写 nix.conf、装 HM CLI 等
 ## 2. trait 结构
 
 顶层问：**这台机器的哪个面向？** 判定顺序从上往下——先问"是不是在配置 nix
-自己"，再问"是不是登录之前就要成立"，最后才轮到面向用户的三个。
+自己"，再问"是不是登录之前就要成立"，最后才轮到面向用户的四个。
 
 ```
 trait/
@@ -143,8 +143,12 @@ trait/
 │   ├── vcs/                    git / lazygit / gh / delta / 签名
 │   ├── env/                    项目级环境：direnv / devenv / 开发容器 / 模板
 │   ├── ops/                    运维客户端：kubectl / k9s / terraform / 云 CLI
-│   ├── ai/                     一个 agent 一个叶子：本体与私有配置；skill 等资产由各 agent 自行管理
 │   └── tool/                   独立 CLI：调用完就结束、不与上面任何一环耦合
+│
+├── ai/                     问：AI 能力的哪一部分？
+│   ├── harness/                agent 程序本体，一个 harness 一个叶子：claude / codex / opencode / pi …
+│   ├── account/                订阅账号的保存与切换
+│   └── role/                   （尚未建立）与 harness 无关的角色定义，见 ai.nix 的注释
 │
 ├── app/                    问：这是哪一类日常应用？
 │   ├── browser/
@@ -175,7 +179,7 @@ trait/
 ## 3. 单向依赖
 
 ```
-nix → system → network / security → desktop → dev / app / service
+nix → system → network / security → desktop → dev / ai / app / service
 ```
 
 高层可以消费低层提供的东西（dev 用 `security/secrets` 的密钥、`system/fonts` 的

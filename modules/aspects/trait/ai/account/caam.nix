@@ -4,7 +4,7 @@
 # 注意 LICENSE 是「MIT + OpenAI/Anthropic rider」，不是纯 MIT。
 { ... }:
 {
-  den.aspects.dev.ai.caam.homeManager =
+  den.aspects.ai.account.caam.homeManager =
     { pkgs, ... }:
     let
       version = "0.1.25";

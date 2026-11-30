@@ -1,7 +1,7 @@
 """Codex hook：把子 agent 与跑得久的命令（含后台 terminal）作为子记录，用 OSC 7501 报给终端。
 
 Codex 自己只报根记录，一轮结束就是 done，后台 terminal 和还在跑的子 agent 终端看不到；
-子记录与根记录并存，Rex 据此继续转圈。与 dev/ai/claude 的 claude-program-status 同一思路，
+子记录与根记录并存，Rex 据此继续转圈。与 ai/harness/claude 的 claude-program-status 同一思路，
 但 Codex 有两处不同：
 
 - hook 不一定跑在 TUI 下面。TUI 内嵌 app-server 时，hook 是 TUI 的子进程，沿进程链能找到终端；
