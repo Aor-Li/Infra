@@ -79,7 +79,8 @@ trait 里只对 standalone 成立的配置（自己写 nix.conf、装 HM CLI 等
 表达，不用目录表达。
 
 **④ 跨切面维度不进目录树。** 平台、主机角色、系统层/home 层、主题配色、密钥
-来源——这五样正交于功能分类，一旦建目录就会和功能树打架。表达方式见第 5 节。
+来源、常驻还是按需——这六样正交于功能分类，一旦建目录就会和功能树打架。表达方式见第 5 节
+（按需这一维见第 8 节）。
 
 ## 2. trait 结构
 
@@ -138,10 +139,9 @@ trait/
 │   │   ├── neovim/                 + _lazyvim/
 │   │   ├── helix.nix
 │   │   └── vscode.nix
-│   ├── lang/                   一语言一叶子：工具链 + LSP + formatter + debugger
-│   │   └── nix.nix / c.nix / python.nix / rust.nix / go.nix …
+│   ├── lang/                   一个语言或工具链一个叶子：工具链 + LSP + formatter + debugger
+│   │   └── nix.nix / clang.nix / python.nix / rust.nix / cuda/ …   （可另有按需的一面，见第 8 节）
 │   ├── vcs/                    git / lazygit / gh / delta / 签名
-│   ├── env/                    项目级环境：direnv / devenv / 开发容器 / 模板
 │   ├── ops/                    运维客户端：kubectl / k9s / terraform / 云 CLI
 │   └── tool/                   独立 CLI：调用完就结束、不与上面任何一环耦合
 │
@@ -157,21 +157,25 @@ trait/
 │   ├── media/                  播放器 / 图像 / 音乐
 │   └── game/
 │
-└── service/                问：这台机器常驻提供什么？
-    ├── container.nix           docker / podman daemon
-    ├── remote/                 sunshine / rustdesk
-    ├── storage/                syncthing / nfs / samba
-    ├── web/                    caddy / nginx
-    ├── media/                  jellyfin / *arr
-    ├── monitor/
-    └── backup/
+├── service/                问：这台机器常驻提供什么？
+│   ├── container.nix           docker / podman daemon
+│   ├── remote/                 sunshine / rustdesk
+│   ├── storage/                syncthing / nfs / samba
+│   ├── web/                    caddy / nginx
+│   ├── media/                  jellyfin / *arr
+│   ├── monitor/
+│   └── backup/
+│
+└── env/                    问：Env（按需激活的环境）的哪一部分？只做组合，不定义能力，见第 8 节
+    ├── runtime/                把 Env 激活出来的工具与命令：devenv / direnv
+    └── project/                一个代码仓一个 Project
 ```
 
 几处易混边界：
 
 - **`dev/shell/util/` vs `dev/tool/`**：它是否安装 shell 集成（init hook / 补全 /
   别名 / keybind）？是 → util，否 → tool。yazi 带 `y` 函数 → util；jq → tool。
-- **`dev/env/container` vs `service/container`**：跑开发容器 → dev；托管常驻服务
+- **开发容器 vs `service/container`**：跑开发容器 → dev；托管常驻服务
   → service。同一个包按用途归属。
 - **`desktop/` vs `app/`**：desktop 是会话基础设施（compositor / 外壳 / 输入法），
   app 是你用的软件。niri 属于前者，obsidian 属于后者。
@@ -179,7 +183,7 @@ trait/
 ## 3. 单向依赖
 
 ```
-nix → system → network / security → desktop → dev / ai / app / service
+nix → system → network / security → desktop → dev / ai / app / service → env
 ```
 
 高层可以消费低层提供的东西（dev 用 `security/secrets` 的密钥、`system/fonts` 的
@@ -235,7 +239,7 @@ rust-analyzer 和 gitlens。不要为了分类纯洁性切成四份塞进 lang/v
 | ghostty | `dev/shell/terminal/` | ① 目的是终端 |
 | obsidian | `app/note/` | ① 关掉是失去笔记，不是失去开发能力 |
 | firefox（含开发者工具） | `app/browser/` | ① 目的是浏览器 |
-| docker | `dev/env/` + `service/` 各一份 | ② 两套配置，两个消费者 |
+| docker | `dev/` + `service/` 各一份 | ② 两套配置，两个消费者 |
 | syncthing | `service/storage/` + 托盘归 `app/` | ② 同上 |
 | ssh | 客户端 `network/`、sshd `service/` | ② 同上 |
 | 字体 | `system/fonts` | ③ 终端与桌面共享 |
@@ -253,6 +257,7 @@ rust-analyzer 和 gitlens。不要为了分类纯洁性切成四份塞进 lang/v
 | `server-tools/` `laptop/` | entity 里显式 include |
 | `home/` 与 `system/` 两棵平行树 | 同一 trait 内的 `homeManager` / `nixos` class |
 | `work/` `personal/` | `host.ownership` 派生的具体开关 + 目录级隔离（见 6） |
+| `devenvs/` 或按需环境自己的能力目录 | 同一 trait 内的 `devenv` class（见 8） |
 
 ### 5.1 唯一的平台例外：`system/platform/`
 
@@ -372,27 +377,32 @@ host 的值传给 standalone home，硬造一层只会让"这个值到底从哪�
   工作区的 out-of-store symlink 一律写 `config.lib.repo.link ./相对路径`——模块在仓库里的位置由
   helper 算出来，目录移动时链接自动跟着走。
 
-## 8. devenvs：项目级开发环境
+## 8. Env：按需激活的环境
 
-`devenvs/` 是 devenv 的内容，**不属于 den 的 aspect 树**，也不被 import-tree 导入（`modules/` 之外）。
-新增、修改或绑定开发环境时，先读 `devenvs/README.md`（概念、锁定规则与操作步骤）；
-调整锁定或工具链来源时，再读 `devenvs/docs/adr/0001-devenvs-locking-and-toolchain.md`。
+Env 完全在 den 内。术语与判据写在 `trait/env/env.nix` 开头，新建 Project 的步骤写在
+`trait/env/project/project.nix`，取舍见 `docs/adr/0001`（锁定与工具链）和 `docs/adr/0002`（为什么留在 den 内）。
+新增、修改或绑定 Env 之前先读这几处。
 
 ```
-devenvs/
-├── modules/<m>/devenv.nix     Modular Dev Env，选项 aor.env.<m>.*
-└── projects/<name>/           Project Dev Env：devenv.{yaml,nix} + 锁定文件 + 该仓专用脚本
+meta/env-class/            注册 devenv class，把 Project 解析成 flake 输出 devenvModules.<name>
+trait/dev/lang/<能力>      homeManager = 常驻的一面（Global Toolchain）；devenv = 按需的一面，选项 aor.env.<能力>.*
+trait/env/runtime/         devenv 本体、shell hook、绑定命令 devenv-deploy
+trait/env/project/<name>/  Project：includes 能力 + 该仓特有配置 + 锁文件与专用脚本
 ```
 
 边界：
 
-- **`trait/dev/env/` vs `devenvs/`**：前者装工具（devenv 本体、shell hook、`devenv-deploy`），
-  后者是环境内容。trait 里不写任何具体项目的配置。
-- **Global Dev Env（`trait/dev/lang/`） vs Project Dev Env**：两者互不引用。Project Dev Env 激活后
-  覆盖 `CC` / `CXX` / `CLANGD_FLAGS` 等变量，Global 一侧不需要知道它的存在。
-- **平台降级归 Modular Dev Env**：Project Dev Env 里不写 `isDarwin` / `isLinux`，需要按模式分支时
-  读模块给出的事实（如 `config.aor.env.cuda.buildable`）。
-- **锁定以 Infra 为准**：Project Dev Env 的 input 一律写死 rev，Python 依赖锁在本目录的 `uv.lock`；
-  被绑定项目里的 `devenv.lock` 是缓存。
-- **一个仓库一个 Project Dev Env**：在上游仓库目录执行 `devenv-deploy <name>` 绑定，上游仓库里不放
-  devenv 配置文件。
+- **「常驻还是按需」是第六个跨切面维度**（接第 1 节不变式 ④），用 class 表达，不建平行的能力目录。
+  `trait/env/` 只做组合，不定义能力。
+- **`devenv` class 里没有 entity**：不能用 `host` / `user` / `settings`。`{ host, ... }:` 形式的内容会被
+  静默丢弃，不报错。
+- **常驻与按需两面互不依赖取值**：Env 激活后覆盖 `CC` / `CXX` / `CLANGD_FLAGS` 等变量，常驻一面不需要
+  知道 Env 的存在。
+- **平台降级归能力**：Project 里不写 `isDarwin` / `isLinux`，需要按模式分支时读能力给出的事实
+  （如 `config.aor.env.cuda.buildable`）。
+- **锁定以 Infra 为准**：Project 的外部依赖是根 flake 的 input（rev 写死），Python 依赖锁在 Project 目录的
+  `uv.lock`；被绑定代码仓里的 `devenv.lock` 是缓存。
+- **一个代码仓一个 Project**：在代码仓目录执行 `devenv-deploy <name>` 绑定，代码仓里不放 devenv 配置文件。
+  默认绑定读 switch 时固定的那份 Infra；调试 Env 用 `devenv-deploy --live <name>` 读工作区。
+- **entity 只填参数**：entity 通过 include `den.aspects.env` 获得进入 Env 的能力，可以为 Env 声明的参数
+  填值，不增删 Env 的组成，也不控制某个 Env 是否可用。

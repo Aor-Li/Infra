@@ -1,4 +1,4 @@
-# cutlass 的 Python 依赖锁定（Project Dev Env 用，不是上游包）。
+# cutlass 的 Python 依赖锁定（Project 用，不是上游包）。
 # CuTe DSL 版本跟上游 python/CuTeDSL/requirements-cu13.txt 走（当前 4.8.1）；上游升版本时同步这里。
 # 改动后在本目录执行 `uv lock` 并提交 uv.lock。
 [project]

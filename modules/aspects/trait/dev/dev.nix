@@ -5,7 +5,6 @@
     den.aspects.dev.editor
     den.aspects.dev.lang
     den.aspects.dev.vcs
-    den.aspects.dev.env
     den.aspects.dev.tool
   ];
 }

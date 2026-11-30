@@ -19,6 +19,7 @@
       den.aspects.network
       den.aspects.dev
       den.aspects.ai
+      den.aspects.env
 
       den.provides.define-user
       den.provides.hostname

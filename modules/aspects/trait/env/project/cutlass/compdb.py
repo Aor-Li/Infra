@@ -6,7 +6,7 @@
 clang 读 CUDA 的方言（头文件路径、nvcc 版本宏、macOS 上的 host 目标替换）由 cuda 模块通过
 CUDA_CLANG_ARGS / CUDA_CLANG_HOST_ARGS 给出，cutlass 本体的 -I 由 cutlass 模块通过 CUTLASS_CLANG_ARGS 给出。
 
-用法：python compdb.py <仓库根> <输出目录>   （由 Project Dev Env 的 cutlass:compdb task 调用）
+用法：python compdb.py <仓库根> <输出目录>   （由 Project 的 cutlass:compdb task 调用）
 环境：CUTLASS_NVCC_ARCHS（CMake 写法，如 "90a;100a"：决定默认的 --cuda-gpu-arch 与架构相关宏）、
       CUTLASS_GTEST_INCLUDE（test/unit 用的 gtest 头文件目录）。
 """

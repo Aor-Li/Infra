@@ -18,11 +18,11 @@
 modules/
 ├── inventory.nix   # 设备清单：声明所有 host / user / home（见下表）
 ├── flakes/         # 配置 flake 本身：外部 input + 顶层 flakeModule（见该目录 README）
-├── meta/           # 框架层：schema（host / home 的选项）与 aspect-settings
+├── meta/           # 框架层：schema（host / home 的选项）、aspect-settings 与 env-class
 └── aspects/
     ├── default/    # 基线：所有实体都吃到的 den.default
     ├── entity/     # 谁：hosts/、users/、homes/（standalone）与 devices/（外部设备）
-    └── trait/      # 配什么：nix / system / network / security / desktop / dev / ai / app / service
+    └── trait/      # 配什么：nix / system / network / security / desktop / dev / ai / app / service / env
 ```
 
 ## 设备清单
