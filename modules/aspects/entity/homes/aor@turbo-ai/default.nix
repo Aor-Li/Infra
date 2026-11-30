@@ -3,7 +3,7 @@
 # 它没有 den host，host 侧的 includes / host-aspects 到不了这里；den 会把 host 限定的
 # 用户 aspect `den.aspects."aor@turbo-ai"` 叠加在 `den.aspects.aor` 之上应用，个体差异写在这。
 #
-# 目前只在 dgx0030 上 switch。turbo-ai 是配置名，不改系统 hostname；使用时显式传
+# 目前只在 dgx0020 上 switch（2026-11-30 随 dgx0030 清退迁来）。turbo-ai 是配置名，不改系统 hostname；使用时显式传
 # --flake .#aor@turbo-ai。其他节点需要不同配置时，再拆独立 home。
 #
 # settings 必须填在实体路径 den.homes.… 上，而不是 den.aspects."aor@turbo-ai".settings

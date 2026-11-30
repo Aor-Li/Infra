@@ -24,7 +24,7 @@
   # 需能免交互登录（BatchMode）。remoteSocket 里的数字是 aor 在那台机器上的 uid（`id -u`）。
   # settings 的值只能写在实体路径上（AGENTS.md 6.1），所以这里是 den.hosts 而不是 den.aspects。
   den.hosts.aarch64-darwin.Kumeyuri.settings.dev.shell.multiplexer.rex.tunnels = {
-    # TurboAI 集群 dgx0030 上的 aor@turbo-ai
+    # TurboAI 集群 dgx0020 上的 aor@turbo-ai
     TurboAI = {
       localPort = 17297;
       remoteSocket = "/run/user/9461/rex/server.sock";
