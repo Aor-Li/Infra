@@ -10,7 +10,8 @@
 #   live   读工作区。改完下次进目录即生效，用于调试或新建 Project；代价是 modules/ 下任何改动
 #          都会让环境重新求值，Infra 有语法错误时进不了环境（devenv 不会回退到上一次成功的）。
 #
-# 两份都链在 ~/.local/share/infra-env/ 下，绑定记录的是这个稳定路径，所以 fixed 会随每次 switch 前进。
+# 两份都放在 ~/.local/share/infra-env/<fixed|live>/<name>/ 下，绑定记录的是这个稳定路径，
+# 所以 fixed 会随每次 switch 前进。
 { config, inputs, ... }:
 let
   inherit (config.env) projects;
@@ -24,36 +25,26 @@ in
       ...
     }:
     let
-      shells =
+      # 逐个文件链接，不链整个目录：devenv 记录绑定时会把路径解析到底，目录本身若是指向 store 的
+      # 软链，记下的就是某一次 switch 的 store 路径，之后既不前进、也会在垃圾回收后失效。
+      shellFiles =
         let
           shell =
-            infra: name: project:
-            pkgs.runCommand "infra-env-${name}"
-              {
-                yaml = builtins.toJSON {
-                  inputs = {
-                    infra.url = "path:${infra}";
-                    nixpkgs.follows = "infra/${project.nixpkgs}";
-                  };
-                  allow_unfree = project.allowUnfree;
+            mode: infra: name: project:
+            lib.mapAttrs' (file: lib.nameValuePair "infra-env/${mode}/${name}/${file}") {
+              "devenv.yaml".text = builtins.toJSON {
+                inputs = {
+                  infra.url = "path:${infra}";
+                  nixpkgs.follows = "infra/${project.nixpkgs}";
                 };
-                nix = "{ inputs, ... }: { imports = [ inputs.infra.devenvModules.${lib.strings.escapeNixIdentifier name} ]; }\n";
-                passAsFile = [
-                  "yaml"
-                  "nix"
-                ];
-              }
-              ''
-                mkdir -p $out
-                cp $yamlPath $out/devenv.yaml
-                cp $nixPath $out/devenv.nix
-              '';
-          mode = infra: pkgs.linkFarm "infra-env" (lib.mapAttrs (shell infra) projects);
+                allow_unfree = project.allowUnfree;
+              };
+              "devenv.nix".text =
+                "{ inputs, ... }: { imports = [ inputs.infra.devenvModules.${lib.strings.escapeNixIdentifier name} ]; }\n";
+            };
+          mode = name: infra: lib.concatMapAttrs (shell name infra) projects;
         in
-        pkgs.linkFarm "infra-env-shells" {
-          fixed = mode "${inputs.self}";
-          live = mode config.lib.repo.root;
-        };
+        mode "fixed" "${inputs.self}" // mode "live" config.lib.repo.root;
 
       shellsDir = "${config.xdg.dataHome}/infra-env";
 
@@ -149,7 +140,7 @@ in
         devenv-deploy
       ];
 
-      xdg.dataFile."infra-env".source = shells;
+      xdg.dataFile = shellFiles;
 
       # devenv 自带的目录 hook：进入已 allow 的目录时激活环境。fish 的包里没有 vendor_conf.d，三种 shell 都显式挂上。
       programs.bash.initExtra = ''eval "$(${lib.getExe pkgs.devenv} hook bash)"'';
