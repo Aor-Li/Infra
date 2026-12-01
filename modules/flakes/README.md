@@ -2,7 +2,7 @@
 
 本目录只存放**配置 flake 本身**的内容，即这套配置作为一个 Nix flake 所依赖的**外部输入（inputs）**与**顶层 flake-parts 模块（flakeModules）**。
 
-这里**不**包含任何系统、用户或 home 的实际配置——那些属于 [`../aspects`](../aspects)、[`../meta`](../meta) 与 [`../inventory.nix`](../inventory.nix)。
+这里**不**包含任何系统、用户或 home 的实际配置——那些属于 [`../aspects`](../aspects) 与 [`../meta`](../meta)。
 
 > 仓库整体架构（dendritic 模式、`flake.nix` 自动生成等）见[根目录 README](../../README.md)。
 

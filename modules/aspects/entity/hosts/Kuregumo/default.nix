@@ -2,6 +2,13 @@
 # include 同时作用于系统侧与 home 侧，见 Enten/default.nix。
 { den, ... }:
 {
+  den.hosts.aarch64-linux.Kuregumo = {
+    virt = "vm";
+    distro = "nixos";
+    role = "laptop";
+    users.aor = { };
+  };
+
   den.aspects.Kuregumo = {
     includes = [
       den.aspects.network.vpn.tailscale

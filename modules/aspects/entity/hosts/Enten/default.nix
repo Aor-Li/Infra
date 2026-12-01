@@ -5,6 +5,13 @@
 # （niri 的用户配置、DMS、obsidian …）。
 { den, ... }:
 {
+  den.hosts.x86_64-linux.Enten = {
+    virt = "none";
+    distro = "nixos";
+    role = "desktop";
+    users.aor = { };
+  };
+
   den.aspects.Enten = {
     includes = [
       den.aspects.network.vpn.tailscale

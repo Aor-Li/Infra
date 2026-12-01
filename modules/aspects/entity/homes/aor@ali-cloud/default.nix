@@ -17,17 +17,21 @@
 #   nix copy --to ssh-ng://AliCloud <inputs.stylix.inputs.gnome-shell.outPath>
 { den, ... }:
 {
+  den.homes.x86_64-linux."aor@ali-cloud" = {
+    email = "liyifeng@philoai.com";
+
+    settings = {
+      # 在美国，国内镜像比官方缓存慢一个数量级
+      nix.conf.cnMirrors = false;
+      # 服务器用途，不要 Music / Videos / Public 这些 XDG 用户目录
+      system.xdg.userDirs = false;
+    };
+  };
+
   den.aspects."aor@ali-cloud".includes = [
     # 常驻个人 Rex server，Mac 端经 SSH 隧道连入（见 multiplexer/rex.nix）
     den.aspects.dev.shell.multiplexer.rex
     # `ssh TurboAI` 等直接连公司集群（网关在 Linux 上直连，见 aor@turbo-ai/ssh.nix）
     den.aspects."aor@turbo-ai".provides.ssh
   ];
-
-  den.homes.x86_64-linux."aor@ali-cloud".settings = {
-    # 在美国，国内镜像比官方缓存慢一个数量级
-    nix.conf.cnMirrors = false;
-    # 服务器用途，不要 Music / Videos / Public 这些 XDG 用户目录
-    system.xdg.userDirs = false;
-  };
 }

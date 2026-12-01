@@ -14,7 +14,6 @@ modules/
 ├── meta/          框架层：den 自己的形状
 │   ├── schema/        实体的选项定义（conf 全局 / host / user / home）
 │   └── aspect-settings/   aspect 本地类型化选项，见 6.1
-├── inventory.nix  设备清单：声明所有 host / user / home
 └── aspects/
     ├── default/   基线：所有实体都吃到的 den.default
     ├── entity/    谁：hosts/、users/、homes/（standalone）与 devices/，只声明身份 + include 哪些 trait
@@ -26,8 +25,13 @@ modules/
 说明性文字以注释形式写在最深的相关 `.nix` 文件里，不新建 README，局部术语也定义在那里，不建全局术语表；
 需要独立版本的依赖声明为额外的 flake input，不构成放在 `modules/` 之外的理由。
 
-`entity/devices/` 放不受 nix 管理的外部设备（如 NAS）：不出现在 `inventory.nix` 里，不生成任何配置，
+`entity/devices/` 放不受 nix 管理的外部设备（如 NAS）：不声明 `den.hosts` / `den.homes`，不生成任何配置，
 只记录身份与让它入网所需的载荷；需要连接它时，在该目录提供连接 aspect，做法与 `homes/` 相同。
+
+每个 host / standalone home 的实体声明（`den.hosts.<system>.<Name>` / `den.homes.<system>."<user>@<name>"`：
+`virt` / `distro` / `role` / `users` / `settings`）写在它自己目录的 `default.nix` 最前面，后面接
+`den.aspects.<Name>` 的 includes 与 class 配置——一台机器一个目录，没有集中的清单文件。
+横向总览只有 `README.md` 的设备表，增删机器或改身份属性时同步改它。
 
 `entity` / `trait` 这一层**不参与属性路径**——`trait/dev/dev.nix` 声明的是
 `den.aspects.dev`，`entity/hosts/Enten.nix` 声明的是 `den.aspects.Enten`。
@@ -321,7 +325,7 @@ den.aspects.system.power.sleep = {
   nixos = { settings, ... }: lib.mkIf settings.system.power.sleep.neverSleep { … };
 };
 
-# inventory 侧：个体差异
+# entity 侧：个体差异，写在 entity/hosts/Tobimune/default.nix 的实体声明里
 den.hosts.x86_64-linux.Tobimune.settings.system.power.sleep.neverSleep = true;
 ```
 

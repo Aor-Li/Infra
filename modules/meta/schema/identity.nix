@@ -4,6 +4,9 @@
 # 内嵌的 home-manager 模块产出（读 user），没有对应 host 的 standalone home（如
 # aor@turbo-ai）读 home。HM 侧统一经由 config.lib.{owner,repo} 取值（见
 # aspects/default/home.nix），trait 不用关心自己落在哪条 pipeline 里。
+#
+# fullname / email 的默认值是个人身份，实体声明里只有不一样的才写：host 上的用户写在
+# users.<name> 里，standalone home 写在 home 上。
 { lib, ... }:
 let
   options = {

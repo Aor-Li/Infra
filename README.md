@@ -16,28 +16,27 @@
 
 ```
 modules/
-├── inventory.nix   # 设备清单：声明所有 host / user / home（见下表）
 ├── flakes/         # 配置 flake 本身：外部 input + 顶层 flakeModule（见该目录 README）
 ├── meta/           # 框架层：schema（host / home 的选项）、aspect-settings 与 env-class
 └── aspects/
     ├── default/    # 基线：所有实体都吃到的 den.default
-    ├── entity/     # 谁：hosts/、users/、homes/（standalone）与 devices/（外部设备）
+    ├── entity/     # 谁：hosts/、users/、homes/（standalone）与 devices/（外部设备）；每台机器的声明在各自目录（见下表）
     └── trait/      # 配什么：nix / system / network / security / desktop / dev / ai / app / service / env
 ```
 
 ## 设备清单
 
-在 [`modules/inventory.nix`](modules/inventory.nix) 中定义：
+每台机器在 [`modules/aspects/entity/`](modules/aspects/entity) 下自己的目录里声明，这张表是手维护的总览：
 
 | 主机 | 平台 | virt | 角色 | 系统 | include 的可选面向 |
 | --- | --- | --- | --- | --- | --- |
-| Enten | x86_64-linux | none | desktop | nixos | desktop + app |
-| Magatsumi | aarch64-darwin | none | laptop | darwin | aerospace + app |
-| Kumeyuri | aarch64-darwin | none | laptop | darwin | aerospace + app |
-| Kuregumo | aarch64-linux | vm | laptop | nixos | desktop + app |
-| Tobimune | x86_64-linux | none | server | nixos | desktop + app + 音频 + 蓝牙 |
-| aor@turbo-ai | x86_64-linux | — | standalone home | Ubuntu | Rex + hwstat + AliCloud SSH |
-| aor@ali-cloud | x86_64-linux | — | standalone home | Ubuntu 24.04 | Rex |
+| [Enten](modules/aspects/entity/hosts/Enten/default.nix) | x86_64-linux | none | desktop | nixos | desktop + app |
+| [Magatsumi](modules/aspects/entity/hosts/Magatsumi/default.nix) | aarch64-darwin | none | laptop | darwin | aerospace + app |
+| [Kumeyuri](modules/aspects/entity/hosts/Kumeyuri/default.nix) | aarch64-darwin | none | laptop | darwin | aerospace + app |
+| [Kuregumo](modules/aspects/entity/hosts/Kuregumo/default.nix) | aarch64-linux | vm | laptop | nixos | desktop + app |
+| [Tobimune](modules/aspects/entity/hosts/Tobimune/default.nix) | x86_64-linux | none | server | nixos | desktop + app + 音频 + 蓝牙 |
+| [aor@turbo-ai](modules/aspects/entity/homes/aor@turbo-ai/default.nix) | x86_64-linux | — | standalone home | Ubuntu | Rex + hwstat + AliCloud SSH |
+| [aor@ali-cloud](modules/aspects/entity/homes/aor@ali-cloud/default.nix) | x86_64-linux | — | standalone home | Ubuntu 24.04 | Rex |
 
 ## Tailscale 私有网络
 
