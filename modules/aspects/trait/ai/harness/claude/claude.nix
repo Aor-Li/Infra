@@ -43,6 +43,9 @@
             hooks = {
               SubagentStart = [ { hooks = [ hook ]; } ];
               SubagentStop = [ { hooks = [ hook ]; } ];
+              # 主对话每轮结束（含因 API 错误结束）时补清没等到 SubagentStop 的 subagent 记录
+              Stop = [ { hooks = [ hook ]; } ];
+              StopFailure = [ { hooks = [ hook ]; } ];
               PostToolUse = [
                 {
                   matcher = "Bash|Monitor|TaskStop|KillShell";

@@ -3,7 +3,7 @@
 # 后台还在跑的东西终端看不到；子记录与根记录并存，Rex 据此继续转圈。
 #
 #   claude-program-status hook               由 hook 调用，stdin 是 hook 的 JSON 输入
-#   claude-program-status watch TTY PID ID [TIMEOUT_MS]
+#   claude-program-status watch TTY PID ID [TIMEOUT_MS] [SESSION]
 #                                            后台任务的监视进程，由 hook 自己拉起
 #
 # 记录 id：agent/<agent_id>（subagent）、bg/<task_id>（后台 Bash / Monitor）。
@@ -46,11 +46,17 @@ find_claude() {
   return 1
 }
 
-# 后台 Bash 与 Monitor 的输出文件结束时都以 "[exited with code N]" 收尾；看到它就清掉记录。
+# 后台 Bash 与 Monitor 的输出文件结束时以 "[exited with code N]" 收尾，被 TaskStop 杀掉时以
+# "[killed]" 收尾；看到任一个就清掉记录。
 # Monitor 带超时（timeoutMs），到期被杀时不一定留下这一行，所以过了期限也清掉。
 # Claude Code 退出时终端会自己丢弃 working 记录，监视进程跟着退出，不再写 tty。
+#
+# 输出文件在 <root>/<项目目录名>/<session>/tasks/<task>.output。Monitor 的文件要等第一条事件才
+# 创建，可能一等十几分钟，所以这里只用通配符定位、不遍历：root 是所有会话共用的临时目录，
+# 遍历它又慢，又会在别的会话删文件时失败。脚本开着 errexit，循环里任何一步失败都会让监视进程
+# 不发 clear 就退出、记录永远留在终端上，所以每一步都不能返回非 0。
 watch_task() {
-  local tty=$1 claude=$2 task=$3 timeout_ms=${4:-} file="" root last deadline=""
+  local tty=$1 claude=$2 task=$3 timeout_ms=${4:-} session=${5:-} file="" root last deadline="" candidate
   root="${CLAUDE_CODE_TMPDIR:-${TMPDIR:-/tmp}}/claude-$(id -u)"
   [[ $timeout_ms =~ ^[0-9]+$ ]] && deadline=$((SECONDS + timeout_ms / 1000 + 30))
   while kill -0 "$claude" 2>/dev/null; do
@@ -58,16 +64,47 @@ watch_task() {
       report "$tty" clear "bg/$(segment "$task")"
       return 0
     fi
-    [[ -z $file ]] && file=$(find "$root" -path "*/tasks/$task.output" -print -quit 2>/dev/null)
+    if [[ -z $file ]]; then
+      # 没匹配上时通配符原样留下，-f 判断为假
+      for candidate in "$root"/*/"${session:-*}/tasks/$task.output"; do
+        if [[ -f $candidate ]]; then
+          file=$candidate
+          break
+        fi
+      done
+    fi
     if [[ -n $file ]]; then
       last=$(tail -n 1 "$file" 2>/dev/null) || last=""
-      if [[ $last =~ ^\[exited\ with\ code\ [0-9]+\]$ ]]; then
+      if [[ $last =~ ^\[(exited\ with\ code\ [0-9]+|killed)\]$ ]]; then
         report "$tty" clear "bg/$(segment "$task")"
         return 0
       fi
     fi
     sleep 2
   done
+}
+
+# subagent 被 API 错误（额度用完等）终止时不一定有 SubagentStop，记录会一直是 working。
+# 主对话每轮结束时对照 subagent 的 transcript 补清：最后一条消息是 assistant 且不是在等工具结果
+# （stop_reason 既非空也非 tool_use），这个 subagent 就已经结束。清一条不存在的记录没有副作用，
+# 所以不记状态，把最近一天动过的 transcript 都过一遍。
+sweep_agents() {
+  local tty=$1 input=$2 transcript session dir file id finished
+  transcript=$(jq -r '.transcript_path // empty' <<<"$input")
+  session=$(jq -r '.session_id // empty' <<<"$input")
+  [[ -n $transcript && -n $session ]] || return 0
+  dir="$(dirname "$transcript")/$session/subagents"
+  [[ -d $dir ]] || return 0
+  while IFS= read -r file; do
+    # 末尾一行可能正写到一半，jq 解析失败就当它还在跑
+    finished=$(tail -n 50 "$file" 2>/dev/null | jq -rs '
+      [.[] | select(.type == "assistant" or .type == "user")] | last
+      | .type == "assistant" and (.message.stop_reason // "tool_use") != "tool_use"' 2>/dev/null) || finished=""
+    if [[ $finished == true ]]; then
+      id=$(basename "$file" .jsonl)
+      report "$tty" clear "agent/$(segment "${id#agent-}")"
+    fi
+  done < <(find "$dir" -maxdepth 1 -name 'agent-*.jsonl' -mmin -1440 2>/dev/null || true)
 }
 
 handle_hook() {
@@ -77,6 +114,9 @@ handle_hook() {
   event=$(jq -r '.hook_event_name // empty' <<<"$input")
 
   case $event in
+  Stop | StopFailure)
+    sweep_agents "$tty" "$input"
+    ;;
   SubagentStart)
     id="agent/$(segment "$(jq -r '.agent_id // empty' <<<"$input")")"
     report "$tty" working "$id" "$(jq -r '.agent_type // "subagent"' <<<"$input")"
@@ -105,7 +145,8 @@ handle_hook() {
                    | explode | map(if . < 32 or (. >= 127 and . < 160) then 32 else . end)
                    | implode | .[0:160]' <<<"$input")
       report "$tty" working "bg/$(segment "$task")" "$title" "$msg"
-      setsid "$0" watch "$tty" "$claude_pid" "$task" "$timeout" </dev/null >/dev/null 2>&1 &
+      setsid "$0" watch "$tty" "$claude_pid" "$task" "$timeout" \
+        "$(jq -r '.session_id // empty' <<<"$input")" </dev/null >/dev/null 2>&1 &
       ;;
     TaskStop | KillShell)
       local task
@@ -119,9 +160,9 @@ handle_hook() {
 
 case ${1:-} in
 hook) handle_hook ;;
-watch) watch_task "$2" "$3" "$4" "${5:-}" ;;
+watch) watch_task "$2" "$3" "$4" "${5:-}" "${6:-}" ;;
 *)
-  echo "usage: claude-program-status hook | watch TTY PID TASK [TIMEOUT_MS]" >&2
+  echo "usage: claude-program-status hook | watch TTY PID TASK [TIMEOUT_MS] [SESSION]" >&2
   exit 2
   ;;
 esac
