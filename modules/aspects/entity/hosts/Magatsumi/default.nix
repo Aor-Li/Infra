@@ -38,6 +38,7 @@
     den.aspects.app.remote.moonlight
     den.aspects."aor@turbo-ai".provides.ssh
     den.aspects."aor@ali-cloud".provides.ssh
+    den.aspects.Tobimune.provides.ssh
     den.aspects.dev.shell.multiplexer.rex
   ];
 }

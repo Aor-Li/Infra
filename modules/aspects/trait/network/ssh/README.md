@@ -88,9 +88,20 @@ standalone 写到 `den.homes.<system>."<user>@<host>".settings`。
 指定 `hostName` 或 `identityFile` 后，对应的默认地址 secret 或私钥 secret 不再分发。
 附加别名的固定用户（如 root）不受主别名的 `user` 覆盖影响。
 
+## 个人机器互联
+
+个人机器（den host）之间共用一把 SSH 密钥对，定义在 [`entity/users/aor/ssh.nix`](../../../entity/users/aor/ssh.nix)：
+公钥进 aor 的 `authorizedKeys`，开 sshd 的 NixOS 主机都接受；私钥由 `den.aspects.aor.provides.ssh-identity`
+解密到 `~/.ssh/interconnect_ed25519`。所有密文共用同一把 age key，能解开任何 secret 的机器本来就能解开它，
+共享密钥没有扩大泄露面。
+
+个人机器的连接 aspect 同时 include `ssh-identity` 并把 `identityFile` 指向该路径，
+见 [Tobimune](../../../entity/hosts/Tobimune/ssh.nix)。私钥因此只跟随「连接个人机器」的 include 分发，
+不会落到叠加了 `den.aspects.aor` 的 standalone home（集群、云主机）上。
+
 ## 迁移与生效
 
-当前两台 Mac include TurboAI 和 AliCloud 的连接，并配置对应 Rex 隧道；
+当前两台 Mac include TurboAI、AliCloud 和 Tobimune 的连接，并配置 TurboAI、AliCloud 的 Rex 隧道；
 `aor@turbo-ai` include AliCloud 的连接，`aor@ali-cloud` include TurboAI 的连接。SSH 别名与 home 配置名独立。新增目标或客户端关系后执行对应的系统或 Home
 Manager switch。Rex 的 SSH guard 由 Rex trait 注册。
 

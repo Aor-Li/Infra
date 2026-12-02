@@ -10,6 +10,7 @@
 | **系统级** | [`entity/hosts/<hostName>/secrets.yaml`](../../../entity/hosts) | `/var/lib/sops-nix/key.txt` | `/run/secrets/<name>`（tmpfs） |
 | **用户级** | [`entity/users/<userName>/secrets.yaml`](../../../entity/users) | `~/.config/sops/age/keys.txt` | `%r/secrets/<name>`（`%r` = `XDG_RUNTIME_DIR`） |
 | **SSH 目标** | [`entity/{hosts,homes}/<entity>/ssh-secrets.yaml`](../../../entity) | 同用户级 | 同用户级，由 entity 连接定义显式设置 `sopsFile` |
+| **SSH 互联身份** | [`entity/users/<userName>/ssh-secrets.yaml`](../../../entity/users) | 同用户级 | `~/.ssh/interconnect_ed25519`，见 [`aor/ssh.nix`](../../../entity/users/aor/ssh.nix) |
 
 密文文件按主机名 / 用户名自动匹配（见 [`secrets.nix`](secrets.nix)）：主机 `Enten` 找
 `entity/hosts/Enten/secrets.yaml`，用户 `aor` 找 `entity/users/aor/secrets.yaml`。
