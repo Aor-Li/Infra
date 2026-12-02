@@ -5,7 +5,8 @@ description: Wait for specific GPUs to become free before launching a GPU job. U
 
 # gpu-wait
 
-Command: `@GPU_WAIT@` (also on PATH as `gpu-wait` on hosts that have the nix profile).
+Command: `@GPU_WAIT@`, written as `gpu-wait` below. It is not on PATH, so call it by
+this full path. On hosts that have the nix profile, `infra hardware wait` is the same command.
 
 It blocks until every requested card is free, then exits 0. While it waits, it marks
 your terminal as **blocked** (OSC 7501), so the user can see in Rex that you are stuck

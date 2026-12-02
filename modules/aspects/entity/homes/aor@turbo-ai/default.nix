@@ -20,11 +20,11 @@
       # 集群账号没有 chsh 权限，登录 shell 只能是 bash：交互式 bash 末尾 exec 进 fish
       dev.shell.execFish = true;
 
-      dev.ops.hwstat = {
+      cli.hardware = {
         # 默认探测 dgx0001 … dgx0031
         hosts = map (i: "dgx" + lib.fixedWidthNumber 4 i) (lib.range 1 31);
         arenaRegistry = "/nfs/aor/arena/registry";
-        # 个人 GPU 资源（A/B 组划分同 arena 约定）+ 借用的 C/D/E 组，其余可访问的卡在 hwstat 里算作「借用」
+        # 个人 GPU 资源（A/B 组划分同 arena 约定）+ 借用的 C/D/E 组，其余可访问的卡在 infra hardware 里算作「借用」
         groups = [
           {
             section = "个人";
@@ -67,7 +67,5 @@
     den.aspects."aor@ali-cloud".provides.ssh
     # 常驻个人 Rex server，Mac 端经 SSH 隧道连入（见 multiplexer/rex.nix）
     den.aspects.dev.shell.multiplexer.rex
-    # 集群节点 CPU / GPU 占用一览
-    den.aspects.dev.ops.hwstat
   ];
 }
