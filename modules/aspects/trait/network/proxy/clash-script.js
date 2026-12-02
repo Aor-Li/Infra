@@ -22,8 +22,8 @@
 // 组名是 infra net 的 API，改名要同步改 trait/cli/net/netctl.py。四条分流线的名字还登记在 clash.nix 的
 // routing.lines（经控制接口给 infra net），那里会在求值时核对它们确实是这里的分组。
 //
-// __TEST_URL__ / __AI_TEST__ / __AI_EXPECT__ / __ROUTE__ 由 clash.nix 在构建时填入（routing 是唯一定义处，
-// infra net 读的是同一份）；__SUBS__ / __NETSEL_PROFILE__ 由收敛程序在运行时填入。
+// 测速 URL、AI 健康检查与订阅更新组由 clash.nix 在构建时填入（routing 是唯一定义处，
+// infra net 读的是同一份）；订阅清单与汇总订阅名由收敛程序在运行时填入。
 
 const SUBS = __SUBS__;
 const NETSEL_PROFILE = __NETSEL_PROFILE__;

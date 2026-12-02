@@ -662,6 +662,9 @@ def cmd_update(api):
     结束时切回原来的路线，日常的定时更新仍然直连。"""
     proxies = api.proxies()
     names = subs(proxies)
+    if not names:
+        die("当前内核没有仓库的订阅分组：执行 `infra net setup`，在 Clash Verge 选中汇总订阅；"
+            "若仍无分组，检查全局扩展脚本是否加载失败。")
     w = max(width(n) for n in names)
     route = proxies.get(ROUTE)
     if route is None:  # 旧脚本没有这个组：只能按 mihomo 默认的路线拉一次
