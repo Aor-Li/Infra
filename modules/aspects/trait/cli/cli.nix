@@ -37,6 +37,7 @@
   den.aspects.cli = {
     includes = [
       den.aspects.cli.hardware
+      den.aspects.cli.net
     ];
 
     homeManager =

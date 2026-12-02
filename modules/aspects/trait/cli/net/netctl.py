@@ -1,25 +1,21 @@
-"""netsel：在终端里查看 Clash 分流状态、测速、切换节点。
+"""infra net 的运行时控制：经 mihomo 外部控制器查看 Clash 分流状态、测速、切换节点。
 
-    netsel                 总览：各分流线的当前出口、订阅状态、连通性（会先测一轮延迟）
-    netsel -n              总览，但不重新测速（用 mihomo 上次的结果）
-    netsel fix             网络不好用时一键修：update，再 tune 所有分流线，最后显示总览
-    netsel pick [组]       用 fzf 选择某个分组的出口；不带组名先选组
-    netsel tune [线]       按需给分流线调出口（不带线名则全部），只在当前出口不通或明显更差时才换：
-                             国内 / 国外 / AI  逐个候选实测该线的目标站；默认的自动组可用就用它，
-                                               不可用时钉到实测最好的候选（AI 只会在 AI 自动与
-                                               AI 备用之间选，其余候选可能从香港出去，不自动选）
-                             TurboAI           实测 philoai.xyz，国外明显快过直连才走国外，否则直连
-                                               （ssh 网关经 ssh-direct 绕开 Clash，不受这条线影响）
-    netsel update          重新拉取所有订阅；直连拉不下来的，依次借各订阅的节点重试
-    netsel setup           把 Clash Verge 收敛到仓库的配置：导入清单里缺的订阅、分流脚本、
-                           外部控制器；有差异且 Verge 在运行时会重启它（断网几秒）
-    netsel setup --check   只列出待应用的变更，不做任何改动（switch 时由 activation 执行）
+    infra net status          总览：各分流线的当前出口、订阅状态、连通性（会先测一轮延迟）
+    infra net status -n       总览，但不重新测速（用 mihomo 上次的结果）
+    infra net fix             网络不好用时一键修：update，再 tune 所有分流线，最后显示总览
+    infra net pick [组]       用 fzf 选择某个分组的出口；不带组名先选组
+    infra net tune [线]       按需给分流线调出口（不带线名则全部），只在当前出口不通或明显更差时才换：
+                                国内 / 国外 / AI  逐个候选实测该线的目标站；默认的自动组可用就用它，
+                                                  不可用时钉到实测最好的候选（AI 只会在 AI 自动与
+                                                  AI 备用之间选，其余候选可能从香港出去，不自动选）
+                                TurboAI           实测 philoai.xyz，国外明显快过直连才走国外，否则直连
+                                                  （ssh 网关经 ssh-direct 绕开 Clash，不受这条线影响）
+    infra net update          重新拉取所有订阅；直连拉不下来的，依次借各订阅的节点重试
 
-switch 不会改动代理：网络只在你执行 `netsel setup` 时才会变。不一致时 switch 与 `netsel`
-总览都会提示。
+这里只做运行时控制，不改 Verge 的配置文件。把 Verge 收敛到仓库配置是 clash 这个能力自己的事
+（`infra net setup`，实现在 trait/network/proxy）；总览顶部的「待应用变更」提示也向它要。
 
-分组结构由 clash-script.js 决定；这里只认组名，不重复定义策略。
-订阅有哪些、什么顺序由 sops 下发的订阅清单决定（见 load_subs），不看 Verge 里导入了什么。
+分组结构由 trait/network/proxy/clash-script.js 决定；这里只认组名，不重复定义策略。
 """
 
 import concurrent.futures as cf
@@ -38,11 +34,9 @@ import urllib.request
 
 import yaml
 
-VERGE = os.path.expanduser(
-    "~/Library/Application Support/io.github.clash-verge-rev.clash-verge-rev"
-)
-TEMPLATE = "@template@"
-SUBSCRIPTIONS = "@subscriptions@"  # sops 解密后的订阅清单
+# clash 的控制接口（aor.control.clash），构建时注入
+CONTROLLER_CONFIG = "@controllerConfig@"  # mihomo 的配置文件：控制器地址与 secret
+CONVERGE = "@converge@"  # clash 的收敛程序
 TEST_URL = "https://www.gstatic.com/generate_204"
 # AI 线的健康检查，与 clash-script.js 的同名常量一致（mihomo 按 URL 字符串区分测速记录）：
 # 不带 key 访问 Anthropic API，连得上时返回 401。分辨不了地区（香港节点也返回 401）
@@ -68,7 +62,7 @@ HTTP_LINES = {
 # （gitlab 实测 15–30 KiB/s），只看通不通会一直停在直连
 BY_SPEED = {"TurboAI"}
 # tune 只会自动切到这些候选（不在表里的线不限）。AI 备用是清单里标了 ai: true 的订阅，出口实测过；
-# AI 的其余候选（国外、各订阅）可能从香港出去，测速又分辨不了地区，只能由你用 `netsel pick AI` 手动选
+# AI 的其余候选（国外、各订阅）可能从香港出去，测速又分辨不了地区，只能由你用 `infra net pick AI` 手动选
 TUNE_ONLY = {"AI": ["AI 自动", "AI 备用"]}
 # 总览里另测 ssh 登录的分流线 → ssh 别名（来自对应 home entity 的 provides.ssh，经 SOPS 解密）。
 # 只展示不调：TurboAI-gw 经 ssh-direct 绕开 Clash，出口选什么都影响不到它
@@ -191,7 +185,7 @@ def warn(msg):
 
 
 def die(msg):
-    print(c("31", f"netsel: {msg}"), file=sys.stderr)
+    print(c("31", f"infra net: {msg}"), file=sys.stderr)
     sys.exit(1)
 
 
@@ -200,11 +194,11 @@ def die(msg):
 
 class Api:
     def __init__(self):
-        path = os.path.join(VERGE, "clash-verge.yaml")
-        if "NETSEL_CONTROLLER" in os.environ:  # 调试用：指向另一个 mihomo 实例
+        path = CONTROLLER_CONFIG
+        if "INFRA_NET_CONTROLLER" in os.environ:  # 调试用：指向另一个 mihomo 实例
             conf = {
-                "external-controller": os.environ["NETSEL_CONTROLLER"],
-                "secret": os.environ.get("NETSEL_SECRET", ""),
+                "external-controller": os.environ["INFRA_NET_CONTROLLER"],
+                "secret": os.environ.get("INFRA_NET_SECRET", ""),
             }
         else:
             try:
@@ -329,51 +323,33 @@ def subs(proxies):
 
 
 def provider_key(group):
-    """订阅分组名 → provider 名（mihomo 里两者不能重名，见 clash-script.js）。"""
+    """订阅分组名 → provider 名（mihomo 里两者不能重名，见 clash-script.js）。
+    与 trait/network/proxy/clash-converge.py 的同名函数一致。"""
     return group.lower()
 
 
-def load_subs(wait_s=0):
-    """订阅清单：entity/users/aor/secrets.yaml 的 clash.subscriptions，经 sops 解密到本机。
-
-    内容是 YAML 列表 [{name, url, summary?, ai?}]，顺序即「自动容灾」的优先级；恰好一项
-    summary: true，它是全局脚本改写的汇总订阅，其余订阅激活时保留原生节点供救急。
-    ai: true 的订阅单独成「AI 备用」一档（见 clash-script.js）。
-    清单在所有机器上一致，所以分流结构不再取决于本机 Verge 里恰好导入了哪些订阅。"""
-    if wait_s:  # 第一次 switch 时 sops-nix 的 launchd agent 与 activation 并行，等它解密
-        wait(lambda: os.path.exists(SUBSCRIPTIONS), wait_s)
-    text = read(SUBSCRIPTIONS)
-    if text is None:
-        die(f"读不到订阅清单 {SUBSCRIPTIONS}：sops 没解密？本机需要 ~/.config/sops/age/keys.txt。")
-    out = []
-    for s in yaml.safe_load(text) or []:
-        if not s.get("name") or not s.get("url"):
-            die("订阅清单的每一项都要有 name 与 url。")
-        out.append({
-            "name": s["name"],
-            "key": provider_key(s["name"]),
-            "url": s["url"],
-            "summary": bool(s.get("summary")),
-            "ai": bool(s.get("ai")),
-        })
-    if sum(s["summary"] for s in out) != 1:
-        die("订阅清单里要恰好一项 summary: true（汇总订阅）。")
-    return out
+def clash_state():
+    """clash 一侧的收敛状态：{hint: 待应用变更的一行提示或 None, summary: 汇总订阅的名字或 None}。"""
+    r = subprocess.run([CONVERGE, "--state"], stdout=subprocess.PIPE, text=True)
+    if r.returncode:
+        sys.exit(r.returncode)  # 原因它已经写到 stderr
+    return json.loads(r.stdout)
 
 
 # ---------------------------------------------------------------- 命令
 
 
 def cmd_status(api, retest=True):
-    hint = drift_hint()
+    state = clash_state()
+    hint = state["hint"]
     proxies = api.proxies()
     if not all(line in proxies for line in LINES):
         if hint:  # 脚本还是旧的（分流线改过名），提示里已经让执行 setup
             warn(hint)
-            die("当前分流结构与仓库不一致，执行 `netsel setup`。")
-        summary = next((s["name"] for s in load_subs() if s["summary"]), "汇总订阅") if os.path.exists(SUBSCRIPTIONS) else "汇总订阅"
-        die(f"当前激活的不是汇总订阅，没有 netsel 分流：在 Clash Verge 里选中 {summary}"
-            "（deep link 导入新订阅后 Verge 可能自动切到了它），或执行 `netsel setup`。")
+            die("当前分流结构与仓库不一致，执行 `infra net setup`。")
+        summary = state["summary"] or "汇总订阅"
+        die(f"当前激活的不是汇总订阅，没有分流结构：在 Clash Verge 里选中 {summary}"
+            "（deep link 导入新订阅后 Verge 可能自动切到了它），或执行 `infra net setup`。")
     names = subs(proxies)
     if hint:
         warn(hint)
@@ -438,9 +414,9 @@ def cmd_status(api, retest=True):
     inner = max(width(ln) for ln in line_box + sub_box)
     box("分流线", line_box, inner)
     if loc in AI_BLOCKED_LOC:
-        warn(f"AI 线从 {loc} 出口，Claude / OpenAI 会拒绝 → `netsel tune AI`")
+        warn(f"AI 线从 {loc} 出口，Claude / OpenAI 会拒绝 → `infra net tune AI`")
     if broken:
-        warn(f"{'、'.join(broken)} 不通 → `netsel fix`（更新订阅并重新调出口）")
+        warn(f"{'、'.join(broken)} 不通 → `infra net fix`（更新订阅并重新调出口）")
     if gw_down:
         warn(f"{'、'.join(gw_down)} 登录失败；ssh-direct 不经过 Clash，调出口修不了")
     box("订阅", sub_box, inner)
@@ -633,7 +609,7 @@ def tune_http(api, line, rounds=3):
     allowed = [x for x in cands if x == orig or x in TUNE_ONLY.get(line, cands)]
     best = min(allowed, key=scores.get)
     if scores[best][0] >= rounds:
-        hint = "；可以用 `netsel pick` 手动选" if line in TUNE_ONLY else ""
+        hint = "；可以用 `infra net pick` 手动选" if line in TUNE_ONLY else ""
         print(c("31", f"   ✗ 能自动选的候选（{'、'.join(allowed)}）都不通，保持 {orig}{hint}"))
         return False
     pinned = line not in BY_SPEED and scores[default][0] != 0
@@ -646,7 +622,7 @@ def tune_http(api, line, rounds=3):
     api.select(line, target)
     changed = report(line, target, orig)
     if pinned and target != default:
-        warn(f"默认出口 {default} 不可用，暂时钉在 {target}；恢复后再执行一次 `netsel tune {line}`")
+        warn(f"默认出口 {default} 不可用，暂时钉在 {target}；恢复后再执行一次 `infra net tune {line}`")
     return changed
 
 
@@ -657,7 +633,7 @@ def cmd_tune(api, lines=None):
         if line not in LINES:
             die(f"没有分流线 {line}；可选：{', '.join(LINES)}")
         if line not in proxies:
-            die(f"没有分组 {line}，先执行 `netsel setup`")
+            die(f"没有分组 {line}，先执行 `infra net setup`")
     retest_groups(api, proxies)  # 先让各自动组按最新测速重选，再比较候选
     changed = False
     for line in [x for x in HTTP_LINES if x in lines]:  # 按 HTTP_LINES 的顺序，见那里的注释
@@ -687,7 +663,7 @@ def cmd_update(api):
     w = max(width(n) for n in names)
     route = proxies.get(ROUTE)
     if route is None:  # 旧脚本没有这个组：只能按 mihomo 默认的路线拉一次
-        warn(f"当前配置没有「{ROUTE}」组，失败时无法换路线重试；执行 `netsel setup` 更新分流脚本。")
+        warn(f"当前配置没有「{ROUTE}」组，失败时无法换路线重试；执行 `infra net setup` 更新分流脚本。")
     routes = route["all"] if route else [None]
     orig = route["now"] if route else None
     pending, errors = list(names), {}
@@ -730,263 +706,20 @@ def cmd_fix(api):
     cmd_status(api, retest=False)
 
 
-# ---------------------------------------------------------------- setup
-#
-# Verge 的配置文件归 Verge 所有：GUI 每改一次设置就整份重写，所以不能做成只读 symlink。
-# 这里只把少数几项「收敛」到期望值，其余设置照旧归 GUI。只在手动执行 `netsel setup` 时改动，
-# 幂等：没有差异就什么都不做。switch 只跑 `--check`（plan_setup 不带副作用）。
-#
-# Verge 运行时把配置握在内存里，退出时还会写回磁盘，所以有差异时顺序必须是
-# 先退出 Verge → 再写文件 → 再启动，否则改动会被它覆盖掉。
-
-# 控制器 secret 不归 netsel 管，用 Verge 当时的值（Api 每次从 clash-verge.yaml 读）：
-#   - Verge 2.5.10 自己把控制器的 CORS 限死在它的几个来源，网页碰不到 127.0.0.1:9097；
-#   - 同用户的进程本来就能读 clash-verge.yaml，随机 secret 几乎不加防护；
-#   - Verge 启动时会把写进去的 secret 改回 set-your-secret，跟它抢只会每次都报差异、
-#     重启后用旧 secret 探测失败。
-CONTROLLER = "127.0.0.1:9097"
-MARKER = "netsel setup"  # 生成的 Script.js 里带这个字样，用来判断是不是用户自己的脚本
-
-
-def verge_remotes():
-    """Verge 里导入的远程订阅。Verge 随时可能在重写 profiles.yaml，读到半截时当作空。"""
-    try:
-        with open(os.path.join(VERGE, "profiles.yaml")) as f:
-            items = (yaml.safe_load(f) or {}).get("items") or []
-    except (OSError, yaml.YAMLError):
-        return []
-    return [it for it in items if it.get("type") == "remote"]
-
-
-def render_script(subs):
-    # Verge 的全局脚本会在每份订阅上运行，按 Verge 里的订阅名区分。只在汇总订阅上启用
-    # netsel 分流；它还没导入时脚本对所有订阅都不改写，保证救急订阅始终能直接选节点。
-    # 按 URL 认订阅：Verge 给订阅起的名字（如 jms-1265282.yaml）不可控。
-    summary = next(s for s in subs if s["summary"])
-    managed_name = next((it.get("name") for it in verge_remotes() if it.get("url") == summary["url"]), None)
-    found = [{k: s[k] for k in ("name", "key", "url", "ai")} for s in subs]
-    with open(TEMPLATE) as f:
-        return (f.read()
-                .replace("__SUBS__", json.dumps(found, ensure_ascii=False, indent=2))
-                .replace("__NETSEL_PROFILE__", json.dumps(managed_name, ensure_ascii=False)))
-
-
-def sync_profiles(subs):
-    """清单里有、Verge 里没有的订阅，经 clash://install-config 让 Verge 自己导入——profiles.yaml
-    归 Verge 所有（它会整份重写），这里不直接写。Verge 里多出来的订阅只提示、不删：可能是
-    临时加的救急订阅。"""
-    want = {s["url"] for s in subs}
-    for it in verge_remotes():
-        if it.get("url") not in want:
-            print(c("33", f"Verge 里有清单之外的订阅「{it.get('name')}」，未改动；不需要的话在 GUI 里删掉。"))
-    have = {it.get("url") for it in verge_remotes()}
-    missing = [s for s in subs if s["url"] not in have]
-    for s in missing:
-        # 只能带 url 一个参数：Verge（2.5.10）把 url= 之后的全部内容当链接，再带 &name=… 会
-        # 被拼进订阅链接里。订阅名由 Verge 自己取（机场下发的名字），反正这里按 URL 认订阅。
-        q = urllib.parse.urlencode({"url": s["url"]})
-        print(f"导入订阅 {s['name']} …", end=" ", flush=True)
-        # deep link 在 Verge 未运行时会把它拉起来；PATH 的讲究同 cmd_setup 末尾的 open
-        env = dict(os.environ, PATH="/usr/bin:/bin:/usr/sbin:/sbin")
-        subprocess.run(["/usr/bin/open", "-g", f"clash://install-config?{q}"], env=env)
-        url = s["url"]
-        if wait(lambda: url in {it.get("url") for it in verge_remotes()}, 60):
-            print(c("32", "ok"))
-        else:
-            print(c("31", "60 秒内没出现在 Verge 里，下次 `netsel setup` 再试"))
-
-
-def read(path):
-    try:
-        with open(path) as f:
-            return f.read()
-    except OSError:
-        return None
-
-
-def converge_yaml(path, fn):
-    """fn 原地改 dict；返回新文本，没有变化时返回 None。"""
-    old = read(path) or ""
-    d = yaml.safe_load(old) or {}
-    before = json.dumps(d, sort_keys=True, default=str)
-    fn(d)
-    if json.dumps(d, sort_keys=True, default=str) == before:
-        return None
-    return "# Generated by Clash Verge\n\n" + yaml.safe_dump(
-        d, allow_unicode=True, sort_keys=False
-    )
-
-
-# macOS 自带工具写绝对路径：home-manager activation 的 PATH 里只有少数 nix 包。
-def verge_running():
-    return subprocess.run(["/usr/bin/pgrep", "-xq", "clash-verge"]).returncode == 0
-
-
-def quit_verge():
-    """优先走 AppleEvent 正常退出；在没有 GUI 会话、或调用方没有「自动化」授权（activation
-    里常见）时退回 SIGTERM。后者不会把内存里的配置写回，对这里反而无害。"""
-    try:
-        r = subprocess.run(
-            ["/usr/bin/osascript", "-e", 'quit app "Clash Verge"'], capture_output=True, timeout=10
-        )
-        if r.returncode == 0 and wait(lambda: not verge_running(), 10):
-            return
-    except subprocess.TimeoutExpired:
-        pass
-    subprocess.run(["/usr/bin/pkill", "-TERM", "-x", "clash-verge"])
-
-
-def wait(cond, timeout):
-    end = time.time() + timeout
-    while time.time() < end:
-        if cond():
-            return True
-        time.sleep(0.5)
-    return False
-
-
-def plan_setup(subs):
-    """算出要让 Verge 收敛到清单还差什么，不做任何改动：(缺的订阅, {path: (新内容, 说明)})。"""
-    have = {it.get("url") for it in verge_remotes()}
-    missing = [s for s in subs if s["url"] not in have]
-
-    writes = {}
-    script_path = os.path.join(VERGE, "profiles", "Script.js")
-    js = render_script(subs)
-    if read(script_path) != js:
-        writes[script_path] = (js, "全局扩展脚本（分流：" + "、".join(s["name"] for s in subs) + "）")
-
-    def clash(d):
-        if not d.get("external-controller"):
-            d["external-controller"] = CONTROLLER
-
-    def verge(d):
-        d["enable_external_controller"] = True
-        # 保留 GUI 的自定义绕过项；Tailscale 由系统 VPN 直接承载，不进 HTTP 代理。
-        bypass = [s.strip() for s in re.split(r"[;,]", d.get("system_proxy_bypass") or "") if s.strip()]
-        for entry in ("100.64.0.0/10", "fd7a:115c:a1e0::/48", "*.ts.net"):
-            if entry not in bypass:
-                bypass.append(entry)
-        d["system_proxy_bypass"] = ",".join(bypass)  # macOS 使用逗号分隔
-
-    for name, fn, what in [
-        ("clash-verge.yaml", clash, "外部控制器地址"),
-        ("verge.yaml", verge, "外部控制器与 Tailscale 系统代理绕过"),
-    ]:
-        new = converge_yaml(os.path.join(VERGE, name), fn)
-        if new is not None:
-            writes[os.path.join(VERGE, name)] = (new, what)
-    return missing, writes
-
-
-def pending(subs):
-    """待应用的变更，一项一句；为空表示 Verge 已与清单一致。"""
-    missing, writes = plan_setup(subs)
-    out = ["缺订阅 " + "、".join(s["name"] for s in missing)] if missing else []
-    return out + [what for _, what in writes.values()]
-
-
-def drift_hint():
-    """netsel 总览顶部的一行提示：清单与 Verge 不一致时提醒执行 setup，一致时为 None。"""
-    if not os.path.isdir(VERGE):
-        return None
-    if not os.path.exists(SUBSCRIPTIONS):
-        return f"订阅清单 {SUBSCRIPTIONS} 还没解密（本机有 ~/.config/sops/age/keys.txt 吗？）"
-    todo = pending(load_subs())
-    return "待应用：" + "；".join(todo) + "。执行 `netsel setup`" if todo else None
-
-
-def cmd_check():
-    """switch 时由 activation 调用：只报告，不导入、不写文件、不重启 Verge。"""
-    if not os.path.isdir(VERGE):
-        print("netsel：还没有 Clash Verge 配置目录（尚未首次启动），跳过检查。")
-        return
-    todo = pending(load_subs(wait_s=15))
-    if not todo:
-        print("Clash Verge：已与订阅清单一致。")
-        return
-    print(c("33", "Clash Verge 有待应用的变更，执行 `netsel setup` 应用（会重启 Verge，网络断几秒）："))
-    for t in todo:
-        print(c("33", f"  - {t}"))
-
-
-def cmd_setup():
-    if not os.path.isdir(VERGE):
-        print("netsel setup: 还没有 Clash Verge 配置目录（尚未首次启动），先打开一次 Clash Verge。")
-        return
-
-    subs = load_subs()
-    # 先导入：生成脚本要用汇总订阅在 Verge 里的名字
-    sync_profiles(subs)
-    missing, writes = plan_setup(subs)
-    script_path = os.path.join(VERGE, "profiles", "Script.js")
-
-    if not writes:
-        print("Clash Verge：分流脚本与控制器配置已是最新。")
-        return
-
-    was_running = verge_running()
-    if was_running:
-        print("退出 Clash Verge …（网络会中断几秒）")
-        quit_verge()
-        if not wait(lambda: not verge_running(), 15):
-            die("Clash Verge 没能退出，未做任何修改。")
-
-    for path, (text, what) in writes.items():
-        if path == script_path:
-            old = read(path)
-            if old is not None and MARKER not in old:
-                shutil.copy2(path, path + ".bak")  # 只备份用户自己写的脚本，不备份上一次生成的
-        with open(path, "w") as f:
-            f.write(text)
-        if path == script_path or path.endswith("clash-verge.yaml"):
-            os.chmod(path, 0o600)  # 订阅 token / 控制器 secret
-        print(f"已更新：{what}")
-
-    if was_running:
-        # open 拉起的 App 继承调用方环境；PATH 里没有 /usr/sbin 时 Verge 的 set_dns.sh 会因找不到
-        # scutil 而没接管系统 DNS——TUN 下只剩裸 IP 连接，按域名的分流全部落空。
-        env = dict(os.environ, PATH="/usr/bin:/bin:/usr/sbin:/sbin")
-        subprocess.run(["/usr/bin/open", "-g", "-a", "Clash Verge"], env=env)
-        # 每次重新构造 Api：Verge 启动时可能改写 clash-verge.yaml（含 secret），要用它改完的值
-        if wait(lambda: probe(Api()), 30):
-            print("Clash Verge 已重启，新配置生效。")
-        else:
-            print(c("33", "Clash Verge 已启动，但 30 秒内没连上控制器；稍后用 `netsel -n` 检查。"))
-    else:
-        print("Clash Verge 未运行，下次启动时生效。")
-
-
-def probe(api):
-    try:
-        req = urllib.request.Request(
-            api.base + "/version", headers={"Authorization": f"Bearer {api.secret}"}
-        )
-        with api.opener.open(req, timeout=2) as r:
-            return r.status == 200
-    except (OSError, urllib.error.URLError):
-        return False
-
-
 def main():
     args = sys.argv[1:]
-    if args[:1] in (["-h"], ["--help"], ["help"]):
-        print(__doc__)
-        return
-    if args[:1] == ["setup"]:
-        return cmd_check() if "--check" in args else cmd_setup()
     api = Api()
-    if not args or args == ["-n"] or args[:1] == ["status"]:
+    if args[:1] == ["status"]:
         return cmd_status(api, retest="-n" not in args)
-    if args[0] == "pick":
+    if args[:1] == ["pick"]:
         return cmd_pick(api, args[1] if len(args) > 1 else None)
-    if args[0] == "tune":
+    if args[:1] == ["tune"]:
         return cmd_tune(api, args[1:])
-    if args[0] == "update":
+    if args[:1] == ["update"]:
         return cmd_update(api) or sys.exit(1)
-    if args[0] == "fix":
+    if args[:1] == ["fix"]:
         return cmd_fix(api)
-    die(f"未知命令 {args[0]}，见 netsel -h")
+    die("用法见 infra net --help")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-// Clash Verge 全局扩展脚本模板（由 netsel setup 生成，勿手改）。`netsel setup` 把下面 SUBS 的占位符替换成
+// Clash Verge 全局扩展脚本模板（由 infra net setup 生成，勿手改）。收敛程序把下面 SUBS 的占位符替换成
 // sops 订阅清单里的 [{ name, key, url }]（见 clash.nix），写到 Verge 的 profiles/Script.js。全局脚本仅在
 // 汇总订阅上改写配置；选择其他订阅时保持它们的原生节点和分组。
 // 订阅链接含 token，仓库里只有密文，明文只出现在生成后的文件里。
@@ -7,7 +7,7 @@
 //
 // 选择汇总订阅时，丢掉它自带的节点 / 分组 / 规则，改用 proxy-providers 同时拉取
 // 所有订阅，再按下面几条线分流：
-//   TurboAI   TurboAI 集群的域名，默认直连；`netsel tune` 实测 philoai.xyz，国外明显快过直连才走国外。
+//   TurboAI   TurboAI 集群的域名，默认直连；`infra net tune` 实测 philoai.xyz，国外明显快过直连才走国外。
 //             ssh 网关经 ssh-direct 绕开 Clash，不受这条线影响；不在加速节点后面的主机
 //             （gitlab，见 TURBOAI_VIA_PROXY）单独走国外线
 //   国内   GEOSITE cn / GEOIP CN，默认直连
@@ -17,9 +17,9 @@
 //         「备用」是清单里标了 ai: true 的订阅（JMS）：所有节点的 AI 出口都实测过在支持地区，
 //         排在按节点名猜地区的两档前面；它不参与另外三档。
 //         健康检查直接测 Anthropic API（见 AI_TEST），不测 gstatic
-// 另有一个隐藏的「订阅更新」组：mihomo 拉订阅走它，默认直连；`netsel update` 直连失败时把它依次
+// 另有一个隐藏的「订阅更新」组：mihomo 拉订阅走它，默认直连；`infra net update` 直连失败时把它依次
 // 切到各订阅的节点重试，完成后切回直连。
-// 组名是 netsel 的 API，改名要同步改 netsel.py。
+// 组名是 infra net 的 API，改名要同步改 trait/cli/net/netctl.py。
 
 const SUBS = __SUBS__;
 const NETSEL_PROFILE = __NETSEL_PROFILE__;
@@ -37,7 +37,7 @@ const TEST_URL = "https://www.gstatic.com/generate_204";
 // AI 线的健康检查：不带 key 访问 Anthropic API，连得上时返回 401。只测 gstatic 会把「能上网但到不了
 // Anthropic」的节点当成可用而一直选着它（实际碰到过）。它分辨不了地区——香港节点同样返回 401，
 // 地区仍然只靠下面的节点名过滤。
-// 与 netsel.py 的 AI_TEST / AI_EXPECT 一致：mihomo 按 URL 字符串区分测速记录。
+// 与 trait/cli/net/netctl.py 的 AI_TEST / AI_EXPECT 一致：mihomo 按 URL 字符串区分测速记录。
 const AI_TEST = "https://api.anthropic.com/v1/models";
 const AI_EXPECT = "401";
 // 拉订阅走的组，见文件头
@@ -109,7 +109,7 @@ function main(config, profileName) {
     { name: "TurboAI", type: "select", proxies: ["DIRECT", "国外"] },
     { name: "国内", type: "select", proxies: ["DIRECT", "国外"] },
     { name: "国外", type: "select", proxies: ["自动容灾", ...names] },
-    // AI 备用单列出来，供 `netsel tune` 在 AI 自动不可用时钉住
+    // AI 备用单列出来，供 `infra net tune` 在 AI 自动不可用时钉住
     { name: "AI", type: "select", proxies: ["AI 自动", ...(reserveKeys.length ? ["AI 备用"] : []), "国外", ...names] },
     { name: "自动容灾", type: "fallback", proxies: names.map(auto), ...urlTest },
     // 按顺序回落，每档内部测速选优：
@@ -124,7 +124,7 @@ function main(config, profileName) {
       { name: n, type: "select", proxies: [auto(n)], use: [key] },
       { name: auto(n), type: "url-test", use: [key], ...urlTest },
     ]),
-    // 先直连，再按订阅顺序借各订阅的节点（netsel update 负责切换）
+    // 先直连，再按订阅顺序借各订阅的节点（infra net update 负责切换）
     { name: ROUTE, type: "select", proxies: ["DIRECT", ...names.map(auto)], hidden: true },
   ];
 
