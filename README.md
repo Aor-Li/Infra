@@ -35,7 +35,7 @@ modules/
 | [Kumeyuri](modules/aspects/entity/hosts/Kumeyuri/default.nix) | aarch64-darwin | none | laptop | darwin | aerospace + app |
 | [Kuregumo](modules/aspects/entity/hosts/Kuregumo/default.nix) | aarch64-linux | vm | laptop | nixos | desktop + app |
 | [Tobimune](modules/aspects/entity/hosts/Tobimune/default.nix) | x86_64-linux | none | server | nixos | desktop + app + 音频 + 蓝牙 |
-| [aor@turbo-ai](modules/aspects/entity/homes/aor@turbo-ai/default.nix) | x86_64-linux | — | standalone home | Ubuntu | Rex + hwstat + AliCloud SSH |
+| [aor@turbo-ai](modules/aspects/entity/homes/aor@turbo-ai/default.nix) | x86_64-linux | — | standalone home | Ubuntu | Rex + infra hardware + AliCloud SSH |
 | [aor@ali-cloud](modules/aspects/entity/homes/aor@ali-cloud/default.nix) | x86_64-linux | — | standalone home | Ubuntu 24.04 | Rex |
 
 ## Tailscale 私有网络

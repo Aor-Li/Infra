@@ -118,7 +118,7 @@ trait/
 │   ├── firewall.nix
 │   ├── ssh.nix                 客户端配置与 sshd
 │   ├── vpn/                    tailscale / wireguard / 公司 VPN
-│   └── proxy/                  ★ host 所有权差异的着力点之一：clash（分流 + netsel）/ ssh-direct
+│   └── proxy/                  ★ host 所有权差异的着力点之一：clash（分流 + 收敛程序）/ ssh-direct
 │
 ├── security/               问：谁能访问什么？
 │   ├── secrets/                sops：密钥分发的唯一来源
@@ -146,7 +146,6 @@ trait/
 │   ├── lang/                   一个语言或工具链一个叶子：工具链 + LSP + formatter + debugger
 │   │   └── nix.nix / clang.nix / python.nix / rust.nix / cuda/ …   （可另有按需的一面，见第 8 节）
 │   ├── vcs/                    git / lazygit / gh / delta / 签名
-│   ├── ops/                    运维客户端：kubectl / k9s / terraform / 云 CLI
 │   └── tool/                   独立 CLI：调用完就结束、不与上面任何一环耦合
 │
 ├── ai/                     问：AI 能力的哪一部分？
@@ -170,9 +169,14 @@ trait/
 │   ├── monitor/
 │   └── backup/
 │
-└── env/                    问：Env（按需激活的环境）的哪一部分？只做组合，不定义能力，见第 8 节
-    ├── runtime/                把 Env 激活出来的工具与命令：devenv / direnv
-    └── project/                一个代码仓一个 Project
+├── env/                    问：Env（按需激活的环境）的哪一部分？只做组合，不定义能力，见第 8 节
+│   ├── runtime/                把 Env 激活出来的工具与命令：devenv / direnv
+│   └── project/                一个代码仓一个 Project
+│
+└── cli/                    问：`infra` 的哪个领域？定制能力的命令行入口，见第 9 节
+    ├── net/                    Clash 分流的查看、选择、调优
+    ├── hardware/               计算集群的硬件状态
+    └── env/                    把代码仓绑定到 Project
 ```
 
 几处易混边界：
@@ -187,7 +191,7 @@ trait/
 ## 3. 单向依赖
 
 ```
-nix → system → network / security → desktop → dev / ai / app / service → env
+nix → system → network / security → desktop → dev / ai / app / service → env → cli
 ```
 
 高层可以消费低层提供的东西（dev 用 `security/secrets` 的密钥、`system/fonts` 的
@@ -249,6 +253,7 @@ rust-analyzer 和 gitlens。不要为了分类纯洁性切成四份塞进 lang/v
 | 字体 | `system/fonts` | ③ 终端与桌面共享 |
 | CA 证书 | `security/` | ③ 被网络/浏览器/开发工具共享 |
 | 配色（catppuccin） | `system/theme.nix`（stylix） | ③ 各程序不写配色，由 stylix target 生成 |
+| 定制能力的命令行入口 | `cli/<领域>/`；让能力成立的动作（clash 的配置收敛、Env 的绑定）留在能力 trait | ② 入口与能力是两个消费者，见第 9 节 |
 
 ## 5. 不该建的目录
 
@@ -390,7 +395,7 @@ Env 完全在 den 内。术语与判据写在 `trait/env/env.nix` 开头，新�
 ```
 meta/env-class/            注册 devenv class，把 Project 解析成 flake 输出 devenvModules.<name>
 trait/dev/lang/<能力>      homeManager = 常驻的一面（Global Toolchain）；devenv = 按需的一面，选项 aor.env.<能力>.*
-trait/env/runtime/         devenv 本体、shell hook、绑定命令 devenv-deploy
+trait/env/runtime/         devenv 本体、shell hook、绑定程序（入口是 `infra env bind`）
 trait/env/project/<name>/  Project：includes 能力 + 该仓特有配置 + 锁文件与专用脚本
 ```
 
@@ -406,7 +411,35 @@ trait/env/project/<name>/  Project：includes 能力 + 该仓特有配置 + 锁�
   （如 `config.aor.env.cuda.buildable`）。
 - **锁定以 Infra 为准**：Project 的外部依赖是根 flake 的 input（rev 写死），Python 依赖锁在 Project 目录的
   `uv.lock`；被绑定代码仓里的 `devenv.lock` 是缓存。
-- **一个代码仓一个 Project**：在代码仓目录执行 `devenv-deploy <name>` 绑定，代码仓里不放 devenv 配置文件。
-  默认绑定读 switch 时固定的那份 Infra；调试 Env 用 `devenv-deploy --live <name>` 读工作区。
+- **一个代码仓一个 Project**：在代码仓目录执行 `infra env bind <name>` 绑定，代码仓里不放 devenv 配置文件。
+  默认绑定读 switch 时固定的那份 Infra；调试 Env 用 `infra env bind --live <name>` 读工作区。
 - **entity 只填参数**：entity 通过 include `den.aspects.env` 获得进入 Env 的能力，可以为 Env 声明的参数
   填值，不增删 Env 的组成，也不控制某个 Env 是否可用。
+
+## 9. cli：定制能力的命令行入口
+
+本仓自己实现的命令统一挂在 `infra <领域> <动作>` 下。术语（领域、动作、控制接口、可用条件）、
+取舍的理由、新增领域或动作的步骤写在 `trait/cli/cli.nix` 开头，新增或移动命令之前先读它。
+
+```
+trait/cli/cli.nix          分发器 infra：由各领域的动作表生成路由、帮助与 fish 补全
+trait/cli/<领域>/          一个领域：动作表 + 在能力之上做查看、选择、调优的程序
+trait/<能力>               让能力成立的程序留在这里，经选项 aor.control.<能力> 公开控制接口
+```
+
+边界：
+
+- **哪些命令进 `infra`**：能力是本仓实现的，并且由人或 agent 当作入口主动调用。被别的程序按固定名字或
+  路径调用的胶水（ssh 的 ProxyCommand、`BROWSER`、harness 的 hook、编辑器找的 wrapper）不进，
+  上游工具和只给上游程序套环境变量的启动器也不进。
+- **命令归 `cli`，不归能力 trait**：能力 trait 不知道 `cli` 存在，不向它注册；`cli` 读能力 trait
+  公开的控制接口。进了 `infra` 的命令不再以别的名字放在 PATH 上。
+- **能力与控制的分界**：没有 `cli` 的机器也必须能做到的动作（clash 的配置收敛、Env 的绑定）留在能力
+  trait，`cli` 只用一行动作转调；在能力之上查看、选择、调优的动作在 `cli/<领域>/` 实现。不依赖其他
+  trait 的定制能力（`hardware`）整个住在 `cli` 里。
+- **控制接口是有类型的值**：能力 trait 声明 `aor.control.<能力>`（`nullOr`，默认 `null`），字段就是它
+  对 `cli` 承诺的全部。同一事实两边都要用时只在能力 trait 定义一次，经接口传过去。
+- **领域不从 aspect 路径推导**：它是面向使用者的分类，名字跟随仓库术语而不是实现工具（`env` 而不是
+  `devenv`）。命令固定两级，不设第三级。
+- **`cli` 在基线里，领域自己声明可用条件**：依赖的能力不在或缺配置时，领域标为「本机不可用」并说明
+  原因，不靠 `host` 属性或平台判断去猜。各机器上 `infra` 的形状相同。
