@@ -28,8 +28,24 @@
           }
           (
             builtins.replaceStrings
-              [ "@controllerConfig@" "@converge@" ]
-              [ clash.controllerConfig clash.converge ]
+              [
+                "@controllerConfig@"
+                "@converge@"
+                "@testUrl@"
+                "@aiTestUrl@"
+                "@aiTestExpect@"
+                "@subscriptionRoute@"
+                "@lines@"
+              ]
+              [
+                clash.controllerConfig
+                clash.converge
+                clash.testUrl
+                clash.aiTestUrl
+                clash.aiTestExpect
+                clash.subscriptionRoute
+                (builtins.toJSON clash.lines)
+              ]
               (builtins.readFile ./netctl.py)
           );
       control = name: about: {
@@ -53,7 +69,7 @@
               (control "status" "各分流线的当前出口、订阅状态、连通性；-n 不重新测速")
               (control "fix" "网络不好用时一键修：update，再 tune，最后显示总览")
               (control "pick" "用 fzf 选某个分组的出口")
-              (control "tune" "按实测给分流线调出口，不带线名则全部")
+              (control "tune" "按实测给分流线调出口，不带线名则全部" // { complete = clash.lines; })
               (control "update" "重新拉取所有订阅")
               {
                 name = "setup";

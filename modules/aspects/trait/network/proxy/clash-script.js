@@ -19,7 +19,11 @@
 //         健康检查直接测 Anthropic API（见 AI_TEST），不测 gstatic
 // 另有一个隐藏的「订阅更新」组：mihomo 拉订阅走它，默认直连；`infra net update` 直连失败时把它依次
 // 切到各订阅的节点重试，完成后切回直连。
-// 组名是 infra net 的 API，改名要同步改 trait/cli/net/netctl.py。
+// 组名是 infra net 的 API，改名要同步改 trait/cli/net/netctl.py。四条分流线的名字还登记在 clash.nix 的
+// routing.lines（经控制接口给 infra net），那里会在求值时核对它们确实是这里的分组。
+//
+// __TEST_URL__ / __AI_TEST__ / __AI_EXPECT__ / __ROUTE__ 由 clash.nix 在构建时填入（routing 是唯一定义处，
+// infra net 读的是同一份）；__SUBS__ / __NETSEL_PROFILE__ 由收敛程序在运行时填入。
 
 const SUBS = __SUBS__;
 const NETSEL_PROFILE = __NETSEL_PROFILE__;
@@ -33,15 +37,15 @@ const TURBOAI_VIA_PROXY = ["gitlab.philoai.xyz"];
 // 而 AI 线按延迟选中的美国专线带宽极小（实测 0.2MB/s，brew 装 chatgpt 时下到一半断流）。
 // 这些 CDN 不按地区拦截（经澳门节点实测 200、14MB/s），改走国外线
 const AI_CDN_DOMAINS = ["oaistatic.com"];
-const TEST_URL = "https://www.gstatic.com/generate_204";
+const TEST_URL = __TEST_URL__;
 // AI 线的健康检查：不带 key 访问 Anthropic API，连得上时返回 401。只测 gstatic 会把「能上网但到不了
 // Anthropic」的节点当成可用而一直选着它（实际碰到过）。它分辨不了地区——香港节点同样返回 401，
 // 地区仍然只靠下面的节点名过滤。
-// 与 trait/cli/net/netctl.py 的 AI_TEST / AI_EXPECT 一致：mihomo 按 URL 字符串区分测速记录。
-const AI_TEST = "https://api.anthropic.com/v1/models";
-const AI_EXPECT = "401";
+// infra net 测 AI 线用同一组值：mihomo 按 URL 字符串区分测速记录。
+const AI_TEST = __AI_TEST__;
+const AI_EXPECT = __AI_EXPECT__;
 // 拉订阅走的组，见文件头
-const ROUTE = "订阅更新";
+const ROUTE = __ROUTE__;
 // 订阅里用来展示流量 / 到期的假节点
 const INFO_NODES = "剩余流量|距离下次重置|套餐到期|过期时间|官网";
 // 地区只按代码 / 中文名匹配，不按旗帜：有的订阅 TW 节点挂的是 🇨🇳

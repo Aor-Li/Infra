@@ -43,6 +43,38 @@
       let
         vergeDir = "${config.home.homeDirectory}/Library/Application Support/io.github.clash-verge-rev.clash-verge-rev";
         subscriptions = config.sops.secrets."clash/subscriptions".path;
+
+        # 分流结构里对外承诺的常量。只在这里定义：构建时填进 clash-script.js，并经控制接口交给
+        # trait/cli/net，两边不再各写一份。
+        routing = {
+          # 通用测速地址
+          testUrl = "https://www.gstatic.com/generate_204";
+          # AI 线的健康检查：不带 key 访问 Anthropic API，连得上时返回 401
+          aiTestUrl = "https://api.anthropic.com/v1/models";
+          aiTestExpect = "401";
+          # mihomo 拉订阅走的组
+          subscriptionRoute = "订阅更新";
+          # 分流线，顺序即 infra net 的展示顺序。名字嵌在模板的分组与规则字符串里，没有做成占位符；
+          # 下面的 assertion 保证这里列的每一条都是模板里的一个 select 分组。
+          lines = [
+            "TurboAI"
+            "国内"
+            "国外"
+            "AI"
+          ];
+        };
+        templateSource = builtins.readFile ./clash-script.js;
+        template = pkgs.writeText "clash-script.js" (
+          builtins.replaceStrings
+            [ "__TEST_URL__" "__AI_TEST__" "__AI_EXPECT__" "__ROUTE__" ]
+            (map builtins.toJSON [
+              routing.testUrl
+              routing.aiTestUrl
+              routing.aiTestExpect
+              routing.subscriptionRoute
+            ])
+            templateSource
+        );
         converge =
           pkgs.writers.writePython3Bin "clash-converge"
             {
@@ -52,7 +84,7 @@
             (
               builtins.replaceStrings
                 [ "@verge@" "@template@" "@subscriptions@" ]
-                [ vergeDir "${./clash-script.js}" subscriptions ]
+                [ vergeDir "${template}" subscriptions ]
                 (builtins.readFile ./clash-converge.py)
             );
       in
@@ -71,16 +103,41 @@
                   type = lib.types.str;
                   description = "mihomo 的配置文件，external-controller 与 secret 从这里读。";
                 };
+                testUrl = lib.mkOption {
+                  type = lib.types.str;
+                  description = "各自动组健康检查用的测速地址。";
+                };
+                aiTestUrl = lib.mkOption {
+                  type = lib.types.str;
+                  description = "AI 线健康检查的地址。";
+                };
+                aiTestExpect = lib.mkOption {
+                  type = lib.types.str;
+                  description = "AI 线健康检查期望的状态码。";
+                };
+                subscriptionRoute = lib.mkOption {
+                  type = lib.types.str;
+                  description = "mihomo 拉订阅走的组名。";
+                };
+                lines = lib.mkOption {
+                  type = lib.types.listOf lib.types.str;
+                  description = "分流线的组名，按展示顺序。";
+                };
               };
             }
           );
         };
 
         config = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
-          aor.control.clash = {
+          aor.control.clash = routing // {
             converge = lib.getExe converge;
             controllerConfig = "${vergeDir}/clash-verge.yaml";
           };
+
+          assertions = map (line: {
+            assertion = lib.hasInfix "{ name: ${builtins.toJSON line}, type: \"select\"" templateSource;
+            message = "clash.nix 的 routing.lines 里有「${line}」，但 clash-script.js 里没有这个 select 分组。";
+          }) routing.lines;
 
           sops.secrets."clash/subscriptions" = { };
 

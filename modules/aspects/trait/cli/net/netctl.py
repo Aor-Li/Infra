@@ -34,21 +34,21 @@ import urllib.request
 
 import yaml
 
-# clash 的控制接口（aor.control.clash），构建时注入
+# clash 的控制接口（aor.control.clash），构建时注入；下面带 @…@ 的都是
 CONTROLLER_CONFIG = "@controllerConfig@"  # mihomo 的配置文件：控制器地址与 secret
 CONVERGE = "@converge@"  # clash 的收敛程序
-TEST_URL = "https://www.gstatic.com/generate_204"
-# AI 线的健康检查，与 clash-script.js 的同名常量一致（mihomo 按 URL 字符串区分测速记录）：
+TEST_URL = "@testUrl@"
+# AI 线的健康检查，与分流脚本用的是同一组值（mihomo 按 URL 字符串区分测速记录）：
 # 不带 key 访问 Anthropic API，连得上时返回 401。分辨不了地区（香港节点也返回 401）
-AI_TEST = "https://api.anthropic.com/v1/models"
-AI_EXPECT = "401"
+AI_TEST = "@aiTestUrl@"
+AI_EXPECT = "@aiTestExpect@"
 AI_TIMEOUT = 5000  # 毫秒，见 retest_groups
 # AI 线的真实出口地区：claude.ai 落在 AI 线（GEOSITE category-ai-!cn），Cloudflare 的 trace 回显出口 loc。
 # 节点名不可靠——机场会把 AI 流量另行转发（实测 Forest 的香港节点访问 claude.ai 从美国出去）
 AI_TRACE = "https://claude.ai/cdn-cgi/trace"
 AI_BLOCKED_LOC = {"HK", "MO", "CN", "RU"}  # 与 clash-script.js 的 AI_BLOCKED 一致
-ROUTE = "订阅更新"  # mihomo 拉订阅走的组，见 clash-script.js
-LINES = ["TurboAI", "国内", "国外", "AI"]  # 分流线，顺序即展示顺序
+ROUTE = "@subscriptionRoute@"  # mihomo 拉订阅走的组
+LINES = json.loads("""@lines@""")  # 分流线，顺序即展示顺序
 # 按 HTTP 实测连通性的分流线 → (目标 URL, 期望状态码)。顺序即 tune 的顺序：TurboAI 的候选里有
 # 「国外」，要等它先调好。philoai.xyz 未登录时 302 到飞书登录页，不限状态码
 HTTP_LINES = {
@@ -57,6 +57,8 @@ HTTP_LINES = {
     "AI": (AI_TEST, AI_EXPECT),
     "TurboAI": ("https://philoai.xyz", None),
 }
+if set(HTTP_LINES) != set(LINES):  # 分流线改过名，下面几张按名字写的表没跟上
+    sys.exit(f"infra net: 分流线 {LINES} 与 netctl.py 里的 HTTP_LINES 对不上，改 trait/cli/net/netctl.py。")
 # tune 按实测速度选的线：别的候选明显快过默认候选才用别的，差不多就回到默认。其余线的默认候选
 # 是自动组（或国内的 DIRECT），通就用它；TurboAI 的默认 DIRECT 不会容灾，直连跨境慢时也「通」
 # （gitlab 实测 15–30 KiB/s），只看通不通会一直停在直连
