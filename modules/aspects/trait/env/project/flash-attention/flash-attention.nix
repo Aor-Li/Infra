@@ -1,7 +1,7 @@
 # Project：Dao-AILab/flash-attention（跟随 main）。
 # 构建模式（Linux + NVIDIA）：构建 FA2 / FA3、安装 FA4、跑测试。
 # 分析模式（macOS）：clangd 读 csrc/ 与 hopper/，basedpyright 读 Python 层。
-# 绑定：在仓库目录执行 `devenv-deploy flash-attention`。
+# 绑定：在仓库目录执行 `infra env bind flash-attention`。
 { den, ... }:
 {
   # 给 devenv 的外壳用：这个 Project 的 pkgs 取 Infra flake 的哪个 input。

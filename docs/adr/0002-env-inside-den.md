@@ -23,7 +23,7 @@ flake 输出 `devenvModules.<name>`，由 devenv 命令行导入。Project 需�
 - **进入 Env 要求值整个 Infra flake。** import-tree 会读 `modules/` 下所有文件，所以读工作区时，
   任何一处改动都让已绑定的环境重新求值，Infra 有语法错误时进不了环境，devenv 不会回退到上一次成功的
   结果。因此绑定默认读 switch 时固定下来的那份 Infra，读工作区是显式的调试开关
-  （`devenv-deploy --live`）；代价是 Env 的定义改了之后要 switch 才对默认绑定生效。
+  （`infra env bind --live`）；代价是 Env 的定义改了之后要 switch 才对默认绑定生效。
 - **devenv 求值时没有 entity。** `devenv` class 里不能用 `host` / `user` / `settings`：前两者的内容
   会被 den 静默丢弃，后者直接报错。Env 需要 entity 参数时，由 `homeManager` class 把参数写成文件、
   Env 求值时读取。

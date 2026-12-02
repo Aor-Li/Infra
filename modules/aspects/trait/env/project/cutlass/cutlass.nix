@@ -1,7 +1,7 @@
 # Project：NVIDIA/cutlass（跟随 main，当前 4.8.x）。
 # 构建模式（Linux + NVIDIA）：CMake + Ninja 构建 examples / 单元测试 / profiler；CuTe DSL 以 editable 方式装进 venv。
 # 分析模式（macOS）：clangd 读 include/ examples/ test/ tools/，basedpyright 读 DSL 示例的 Python 层。
-# 绑定：在仓库目录执行 `devenv-deploy cutlass`。
+# 绑定：在仓库目录执行 `infra env bind cutlass`。
 #
 # 日常用法（构建目录固定为仓库里的 build/，cutlass 的 .gitignore 忽略它）：
 #   devenv tasks run cutlass:configure                          # 或 CUTLASS_CMAKE_ARGS='-DCUTLASS_ENABLE_LIBRARY=OFF' ...

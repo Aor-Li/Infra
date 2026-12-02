@@ -1,5 +1,9 @@
 # 关掉它你会失去：devenv 本体、进入已绑定目录时自动激活 Env 的 shell hook，
-# 以及把代码仓绑定到 Project 的 devenv-deploy（顺带给 VSCode 写好 clangd 配置）。
+# 以及把代码仓绑定到 Project 的绑定程序（顺带给 VSCode 写好 clangd 配置）。
+#
+# 绑定程序 env-bind 不在 PATH 上：人的入口是 `infra env bind`（trait/cli/env 转调），它经控制接口
+# aor.control.env 公开（术语见 trait/cli/cli.nix）。绑定是让 Env 成立的动作，所以实现留在这里；
+# 外壳的目录布局是这个文件的内部细节，不对外承诺。
 #
 # devenv 需要磁盘上有一个放着 devenv.yaml + devenv.nix 的目录。这两个文件不进仓库，由这里按
 # env.projects 生成：yaml 把 Infra 声明为 input、让 nixpkgs 跟随 Project 指定的那个 flake input，
@@ -48,8 +52,8 @@ in
 
       shellsDir = "${config.xdg.dataHome}/infra-env";
 
-      devenv-deploy = pkgs.writeShellApplication {
-        name = "devenv-deploy";
+      bind = pkgs.writeShellApplication {
+        name = "env-bind";
         runtimeInputs = [
           pkgs.coreutils
           pkgs.git
@@ -65,7 +69,7 @@ in
           fi
 
           if [ "$#" -ne 1 ]; then
-            echo "Usage: devenv-deploy [--live] <project>" >&2
+            echo "用法：infra env bind [--live] <project>" >&2
             echo "  默认绑定到上次 switch 固定的那份 Infra；--live 绑定到工作区（调试 Env 时用）。" >&2
             echo "可用的 Project：${lib.concatStringsSep " " (lib.attrNames projects)}" >&2
             exit 1
@@ -129,22 +133,45 @@ in
 
           echo "bound: $PWD → $src（新开一个提示符或 cd 进来即激活）"
           if [ "$mode" = live ]; then
-            echo "note: 绑定在工作区上；调试完 switch 一次，再执行 devenv-deploy $project 绑回固定版本" >&2
+            echo "note: 绑定在工作区上；调试完 switch 一次，再执行 infra env bind $project 绑回固定版本" >&2
           fi
         '';
       };
     in
     {
-      home.packages = [
-        pkgs.devenv
-        devenv-deploy
-      ];
+      options.aor.control.env = lib.mkOption {
+        default = null;
+        description = "Env 的控制接口；null 表示本机没有进入 Env 的能力。";
+        type = lib.types.nullOr (
+          lib.types.submodule {
+            options = {
+              bind = lib.mkOption {
+                type = lib.types.str;
+                description = "绑定程序：`[--live] <project>`，在代码仓目录里执行。";
+              };
+              projects = lib.mkOption {
+                type = lib.types.listOf lib.types.str;
+                description = "可绑定的 Project 名字。";
+              };
+            };
+          }
+        );
+      };
 
-      xdg.dataFile = shellFiles;
+      config = {
+        aor.control.env = {
+          bind = lib.getExe bind;
+          projects = lib.attrNames projects;
+        };
 
-      # devenv 自带的目录 hook：进入已 allow 的目录时激活环境。fish 的包里没有 vendor_conf.d，三种 shell 都显式挂上。
-      programs.bash.initExtra = ''eval "$(${lib.getExe pkgs.devenv} hook bash)"'';
-      programs.zsh.initContent = ''eval "$(${lib.getExe pkgs.devenv} hook zsh)"'';
-      programs.fish.interactiveShellInit = "${lib.getExe pkgs.devenv} hook fish | source";
+        home.packages = [ pkgs.devenv ];
+
+        xdg.dataFile = shellFiles;
+
+        # devenv 自带的目录 hook：进入已 allow 的目录时激活环境。fish 的包里没有 vendor_conf.d，三种 shell 都显式挂上。
+        programs.bash.initExtra = ''eval "$(${lib.getExe pkgs.devenv} hook bash)"'';
+        programs.zsh.initContent = ''eval "$(${lib.getExe pkgs.devenv} hook zsh)"'';
+        programs.fish.interactiveShellInit = "${lib.getExe pkgs.devenv} hook fish | source";
+      };
     };
 }

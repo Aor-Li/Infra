@@ -11,8 +11,8 @@
 #      enterTest 按能力给出的事实（如 config.aor.env.cuda.buildable）区分模式，自己不写平台判断。
 #   2. 有 Python 依赖时：同目录放 pyproject.toml（[tool.uv] package = false），把 aor.env.python.project
 #      设为 toString ./.，然后在该目录执行 uv lock。
-#   3. 在代码仓目录执行 devenv-deploy --live <name> 调试，改完即生效；
-#      调好后 switch 一次，再执行 devenv-deploy <name> 绑回固定版本。
+#   3. 在代码仓目录执行 infra env bind --live <name> 调试，改完即生效；
+#      调好后 switch 一次，再执行 infra env bind <name> 绑回固定版本。
 #
 # 锁定以 Infra 为准：nixpkgs 等外部依赖是根 flake 的 input（rev 写死，锁在 flake.lock），Python 依赖锁在
 # 本目录各 Project 的 uv.lock。被绑定代码仓里的 devenv.lock 与 .devenv/ 只是缓存，删掉会重新生成。
