@@ -1,6 +1,11 @@
-{ lib, ... }:
+{ den, lib, ... }:
 {
   den.schema.host = {
+    # 每台 host 接收其用户 aspect 里的系统层内容（nixos / darwin / os class），例如
+    # entity/users/aor 的 authorizedKeys。den 默认把这类内容留在用户侧（denful/den#694），
+    # 少了这行，开了 sshd 的 host 会失去全部授权公钥。
+    includes = [ den.batteries.user-aspects ];
+
     options = {
       virt = lib.mkOption {
         type = lib.types.enum [
