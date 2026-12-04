@@ -19,7 +19,7 @@
     };
 
   den.aspects.desktop.shell.quickshell.dank.homeManager =
-    { config, ... }:
+    { config, lib, ... }:
     {
       imports = [
         inputs.dms.homeModules.dank-material-shell
@@ -51,5 +51,11 @@
 
       # 把 dms/ 挂到 ~/.config/niri/dms，供上面的 includes 引用；链回仓库工作区，改 kdl 即刻生效
       xdg.configFile."niri/dms".source = config.lib.repo.link ./dms;
+
+      # 本机专有的 niri 片段（如某个输出的自定义模式）：entity 写 xdg.configFile."niri/host.kdl"。
+      # niri-flake 的类型化 settings 表达不了 `mode custom=true`，dms/ 又是各主机共用的，所以单开一个入口。
+      # 放在最后 include，覆盖前面同名 output 的设置；文件不存在时 optional 跳过。
+      # niri-config-dms 是上面 dms 模块生成 config.kdl 的条目，text 是 lines 类型，这里追加一行。
+      xdg.configFile.niri-config-dms.text = lib.mkAfter ''include optional=true "host.kdl"'';
     };
 }

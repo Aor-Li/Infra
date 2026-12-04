@@ -1,5 +1,5 @@
-# mini-pc：常驻的 server（sshd、永不休眠、开机自动登录），同时接显示器当 niri 桌面用，
-# 并经 Sunshine 供 Mac 上的 Moonlight 远程访问（仅 Tailscale）。
+# mini-pc：常驻的 server（sshd、永不休眠、开机自动登录），无头运行：放在路由器旁走网线，
+# HDMI 接假负载，niri 桌面只经 Sunshine 供 Mac 上的 Moonlight 远程访问（仅 Tailscale）。
 #
 # host 上的 include 一次喂两侧，见 Enten/default.nix。
 #
@@ -18,12 +18,21 @@
       system.power.sleep.neverSleep = true;
       # Sunshine 只能抓已登录的图形会话：重启后直接进 niri，远程桌面不用先 ssh 进去登录
       desktop.session.display-manager.autoLogin = true;
-      # 没接网线、走 Wi-Fi 做串流主机：省电模式让到同网段 Mac 的 RTT 抖到 40–160ms
-      network.core.wifiPowerSave = false;
-      # LG UltraGear 1440p IPS（约 100 PPI），灰度抗锯齿下文字发虚
-      system.fonts.subpixel = "rgb";
+      # 不设 system.fonts.subpixel：画面只经串流观看，4:2:0 色度抽样会把子像素抗锯齿变成彩边
     };
   };
+
+  # HDMI 假负载的 EDID 只有 16:9 模式，且默认挑 3840×2160@24（串流被限在 24fps）。
+  # 用自定义模式换成 16:10，与 Mac 全屏（刘海下方）的可用区域同比例，Moonlight 不加黑边；
+  # 3200×2000 在缩放 1.25 下逻辑尺寸 2560×1600，界面大小与之前 1440p 显示器相当。
+  # 分辨率要与 trait/app/remote/moonlight.nix 的 width / height 一致，两端都不缩放。
+  # 按接口名匹配：换一个假负载不用改。
+  den.aspects.Tobimune.homeManager.xdg.configFile."niri/host.kdl".text = ''
+    output "HDMI-A-2" {
+        mode custom=true "3200x2000@60"
+        scale 1.25
+    }
+  '';
 
   den.aspects.Tobimune.includes = [
     den.aspects.network.vpn.tailscale
