@@ -29,6 +29,10 @@
             bitrate = 80000;
             # 否则在 GUI 里动一下分辨率 / 帧率，码率就被重算回默认值
             autoadjustbitrate = false;
+            # 主机只经 Tailscale 访问（Sunshine 只在 tailscale0 放行，见 service/remote/sunshine.nix），
+            # 主机在添加时手填 Tailscale 地址。开着 mDNS 时 Moonlight 会先轮询局域网 IPv4 / IPv6 地址，
+            # 被防火墙丢弃后各等 6s 左右超时，期间主机显示离线、点击只会发 WoL。
+            mdns = false;
           };
         })
       ];
