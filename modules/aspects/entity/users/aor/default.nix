@@ -5,8 +5,6 @@
   den.aspects.aor.nixos.users.users.aor.openssh.authorizedKeys.keys = [
     # 个人机器互联的共享密钥，私钥分发见同目录 ssh.nix
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIO+Qj+SZSkg4gFHp7/52kjBnJNN6jCpKxpt2u2YsS7Dm aor@interconnect"
-    # Magatsumi 的 ~/.ssh/id_ed25519；互联密钥在各机器验证可用后删除
-    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMU2Aa8TVEcmC0uDdqve6MLKh1orjoGpUtIkpphjZoVj aor@Shokuin"
   ];
 
   den.aspects.aor.includes = [
