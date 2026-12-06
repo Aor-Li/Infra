@@ -32,6 +32,6 @@
           }
         )
       ) identityFiles;
-      programs.ssh.includes = [ config.sops.secrets.${secretName "config"}.path ];
+      aor.ssh.includes = [ config.sops.secrets.${secretName "config"}.path ];
     };
 }
