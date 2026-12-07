@@ -15,9 +15,10 @@ import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-DEFAULT_HOSTS = json.loads(r"""@HOSTS@""")
-GROUPS = json.loads(r"""@GROUPS@""")
+HOSTS = json.loads(r"""@HOSTS@""")  # 查询范围：只在 nix 里逐台写明，命令行不能增减
 ARENA_REGISTRY = json.loads(r'''@ARENA@''')  # arena registry 目录（null = 不读），--tasks / --wait 用
+RETIRING = set(json.loads(r"""@RETIRING@"""))  # 集群迁移中会被移除的主机，表格里打标
+RETIRING_MARK = "▲ 将移除"
 
 # 在远端执行（bash -s 从 stdin 读）。只输出带标签的行，由本地解析；
 # top 取第二帧才是真实的瞬时占用，并且只打印 %CPU > 0 的进程以减少传输量。
@@ -175,7 +176,6 @@ EIGHTHS = " ▏▎▍▌▋▊▉"
 # 用户配色（256 色），按区分度从高到低排；刻意避开表示负载等级的红 / 黄 / 绿
 PALETTE = ["38;5;33", "38;5;208", "38;5;201", "38;5;51", "38;5;141", "38;5;180", "38;5;217", "38;5;111"]
 UNKNOWN = "38;5;250"  # 卡被占用但看不到进程属主（容器内进程等）
-BORROW = "借用"
 BAR_W = 8
 
 
@@ -305,45 +305,16 @@ def analyze(r):
     return r
 
 
-def plan(hosts, results):
-    """把卡分进各组。返回 [(section, name, [(host, r, err, [gpu])])]，最后是借用组。"""
-    by_host = {h: (r, err) for h, r, err in results}
-    claimed = {}  # host -> None(整机) | set(idx)
-    groups = []
-    for g in GROUPS:
-        members = []
-        for spec in g["cards"]:
-            host, idxs = parse_cards(spec)
-            prev = claimed.get(host, set())
-            claimed[host] = None if idxs is None or prev is None else prev | idxs
-            r, err = by_host.get(host, (None, "未探测"))
-            gpus = [x for x in r["gpus"] if idxs is None or x["idx"] in idxs] if r else []
-            members.append((host, r, err, gpus))
-        groups.append((g["section"], g["name"], members))
-
-    borrow = []
-    for host in hosts:
-        r, err = by_host[host]
-        mine = claimed.get(host, set())
-        if mine is None or r is None:
-            continue
-        gpus = [x for x in r["gpus"] if x["idx"] not in mine]
-        if gpus:
-            borrow.append((host, r, err, gpus))
-    groups.append((BORROW, "", borrow))
-    return groups
-
-
 class Table:
     """带框线的表格。行可以比列少：最后一个单元格横跨剩下的列（用于报错 / 无 GPU / CPU 用户）。
 
-    rule 标记行前的分隔线：'full' 贯穿整行，'inner' 从第 2 列开始（第 1 列是合并单元格）。
+    rule 为真的行前画一条分隔线（每台主机的第一行）。
     """
 
     def __init__(self, header, st):
         self.header, self.st, self.rows = header, st, []
 
-    def add(self, cells, rule=None):
+    def add(self, cells, rule=False):
         self.rows.append((cells, rule))
 
     def render(self):
@@ -362,11 +333,8 @@ class Table:
         def line(t):
             return self.st(t, "2")
 
-        def rule(left, mid, right, skip_first=False):
-            segs = ["─" * (x + 2) for x in w]
-            if skip_first:  # 第 1 列是合并单元格，分隔线从第 2 列开始
-                return line("│" + " " * len(segs[0]) + "├" + mid.join(segs[1:]) + right)
-            return line(left + mid.join(segs) + right)
+        def rule(left, mid, right):
+            return line(left + mid.join("─" * (x + 2) for x in w) + right)
 
         def row(cells):
             k = len(cells) - 1
@@ -377,7 +345,7 @@ class Table:
         out = [rule("┌", "┬", "┐"), row([self.st(h, "1") for h in self.header]), rule("├", "┼", "┤")]
         for i, (cells, r) in enumerate(self.rows):
             if i and r:
-                out.append(rule("├", "┼", "┤", skip_first=(r == "inner")))
+                out.append(rule("├", "┼", "┤"))
             out.append(row(cells))
         out.append(rule("└", "┴", "┘"))
         return out
@@ -387,14 +355,12 @@ def render(hosts, results, args, st):
     for _, r, err in results:
         if not err:
             analyze(r)
-    groups = plan(hosts, results)
 
     cards = {}
-    for _, _, members in groups:
-        for _, _, _, gpus in members:
-            for g in gpus:
-                for n in g["owners"]:
-                    cards[n] = cards.get(n, 0) + 1
+    for _, r, err in results:
+        for g in ([] if err else r["gpus"]):
+            for n in g["owners"]:
+                cards[n] = cards.get(n, 0) + 1
     colors = Colors(cards)
 
     def task_cell(g, prev):
@@ -416,19 +382,21 @@ def render(hosts, results, args, st):
                 bar(mem_pct, BAR_W, st) + " " + f"{mem:>7}", who, task_cell(g, prev)]
 
     def host_rows(host, r, err, gpus):
-        """一台主机的若干行（不含第 1 列）。主机列：主机名 / cpu / mem。"""
-        if err:
-            return [[st(host, "1"), st(f"✗ {err}", "31")]]
+        """一台主机的若干行。主机列：主机名 / cpu / mem。"""
         side = [st(host, "1")]
-        if r["cpu"] is not None:
+        if host in RETIRING:
+            side.append(st(RETIRING_MARK, "1;33"))
+        if not err and r["cpu"] is not None:
             side.append(st(f"cpu {r['cpu']:3.0f}%", "2"))
-        if r["mem_pct"] is not None:
+        if not err and r["mem_pct"] is not None:
             side.append(st(f"mem {r['mem_pct']:3.0f}%", "2"))
-        if not r["gpus"]:
+        if err:
+            rows = [[st(f"✗ {err}", "31")]]
+        elif not r["gpus"]:
             rows = [[st("无 GPU", "2") if not r["has_gpu"] else st("nvidia-smi 无设备", "33")]]
         else:
             rows = [card_cells(g, gpus[i - 1]["job"] if i else None) for i, g in enumerate(gpus)]
-        if args.verbose:
+        if args.verbose and not err:
             cpu = sorted(((u, c / 100) for u, c in r["cpu_users"].items() if c / 100 >= CPU_USER_MIN_CORES),
                          key=lambda x: -x[1])
             if cpu:
@@ -437,40 +405,29 @@ def render(hosts, results, args, st):
             rows.append(["", "", "", "", ""])
         return [[side[i] if i < len(side) else ""] + cells for i, cells in enumerate(rows)]
 
-    table = Table(["分组", "主机", "GPU", "利用率", "显存", "用户", "任务"], st)
-    free_by = {}
-    for section, name, members in groups:
-        borrow = section == BORROW
-        if borrow and args.free:
-            members = [(h, r, e, [g for g in gpus if g["idle"]]) for h, r, e, gpus in members]
-            members = [m for m in members if m[3]]
-        gs = [g for _, _, _, gpus in members for g in gpus]
-        n_free = sum(g["idle"] for g in gs)
-        free_by[section] = free_by.get(section, 0) + n_free
-
-        label = [st(name or section, "1")]
-        if name:
-            label.append(st(section, "2"))
-        label.append(st(f"空闲 {n_free}/{len(gs)}", "1;32" if n_free else "2"))
-        if borrow and args.free:
-            label.append(st("仅空闲", "2"))
-
-        rows = []  # (cells, rule)
-        for i, m in enumerate(members):
-            for j, cells in enumerate(host_rows(*m)):
-                rows.append((cells, "inner" if i and not j else None))
-        if not rows:
-            rows.append(([st("（无）", "2")], None))
-        while len(rows) < len(label):
-            rows.append((["", "", "", "", "", ""], None))
-        for i, (cells, r) in enumerate(rows):
-            table.add([label[i] if i < len(label) else ""] + cells, "full" if i == 0 else r)
+    table = Table(["主机", "GPU", "利用率", "显存", "用户", "任务"], st)
+    n_free = n_cards = 0
+    for host, r, err in results:
+        gpus = [] if err else r["gpus"]
+        n_free += sum(g["idle"] for g in gpus)
+        n_cards += len(gpus)
+        if args.free:
+            gpus = [g for g in gpus if g["idle"]]
+            if not gpus:
+                continue
+        for i, cells in enumerate(host_rows(host, r, err, gpus)):
+            table.add(cells, i == 0)
+    if not table.rows:
+        table.add([st("（没有空闲卡）", "2")])
 
     out = table.render() + [""]
     ok = sum(1 for _, _, err in results if not err)
     failed = [(h, err) for h, _, err in results if err]
-    free_text = "，".join(f"{sec} {st(str(n), '1;32' if n else '2')}" for sec, n in free_by.items())
-    out.append(f"在线 {ok}/{len(results)} 台；空闲 GPU：{free_text} 张")
+    only = st("（仅显示空闲卡）", "2") if args.free else ""
+    out.append(f"在线 {ok}/{len(results)} 台；空闲 GPU {st(str(n_free), '1;32' if n_free else '2')}/{n_cards} 张{only}")
+    retiring = [h for h in hosts if h in RETIRING]
+    if retiring:
+        out.append(st(f"▲ 迁移中将移除 {len(retiring)} 台：", "1;33") + st(host_ranges(retiring), "33"))
     by_err = {}
     for h, err in failed:
         by_err.setdefault(re.sub(r"^\S+@\S+?:\s*", "", err).rstrip("."), []).append(h)
@@ -641,6 +598,8 @@ def render_tasks(hosts, results, args, st):
     for host, j, hit in tasks:
         exe, cmd_lines = split_cmd(j["cmd"], j["cwd"])
         header = st(host, "1") + "  " + st(f"GPU {ranges(j['gpus'])}", "36") + "  " + st(j["name"], "1")
+        if host in RETIRING:
+            header += "  " + st(RETIRING_MARK, "1;33")
         fields = [("目录", [j["cwd"] or "?"], 0), ("命令", cmd_lines, 2)]
         if exe and "/" in exe:
             fields.append(("环境", [exe], 0))
@@ -802,9 +761,11 @@ def wait_free(specs, args):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="并发查看一组主机的 GPU（每卡一行，按个人 / 借用分组）与 CPU 使用情况。")
-    ap.add_argument("hosts", nargs="*", help=f"要查询的主机（默认：{len(DEFAULT_HOSTS)} 台预设主机 + 分组里的主机）")
-    ap.add_argument("-f", "--free", action="store_true", help="借用组只显示空闲卡")
+    ap = argparse.ArgumentParser(
+        description=f"并发查看查询范围内 {len(HOSTS)} 台主机的 GPU（每卡一行）与 CPU 使用情况。"
+                    "查询范围只在 nix 的 settings.cli.hardware.hosts 里定义。")
+    ap.add_argument("cards", nargs="*", help="仅 --wait：要等的卡（dgx0019 / dgx0019:0-3,6），主机必须在查询范围内")
+    ap.add_argument("-f", "--free", action="store_true", help="只显示空闲卡")
     ap.add_argument("-T", "--tasks", action="store_true", help="改为逐个列出自己的 GPU 任务：完整命令 / 工作目录 / arena 登记")
     ap.add_argument("-v", "--verbose", action="store_true", help="附带每台主机的 CPU 用户")
     ap.add_argument("-w", "--watch", type=float, metavar="SEC", help="每 SEC 秒刷新一次（Ctrl-C 退出）")
@@ -813,22 +774,26 @@ def main():
     ap.add_argument("--no-color", action="store_true", help="关闭颜色")
     wait = ap.add_argument_group("等待模式（gpu-wait）")
     wait.add_argument("--wait", action="store_true",
-                      help="把位置参数当作卡（dgx0011 / dgx0011:0-3,6），阻塞到它们全部空闲后返回 0；"
+                      help="把位置参数当作卡（dgx0019 / dgx0019:0-3,6），阻塞到它们全部空闲后返回 0；"
                            "等待期间把终端标成 blocked（OSC 7501）")
     wait.add_argument("-i", "--interval", type=float, default=30, metavar="SEC", help="--wait 的探测间隔（默认 30）")
     wait.add_argument("--max-wait", type=float, metavar="SEC", help="--wait 最多等这么久，超时返回 2")
     wait.add_argument("--ignore-arena", action="store_true", help="--wait 不把 arena 里未过期的登记算作占用")
     args = ap.parse_args()
 
+    scope = "settings.cli.hardware.hosts"
+    if not HOSTS:
+        ap.error(f"没有查询范围：{scope} 是空的")
     if args.wait:
-        if not args.hosts:
-            ap.error("--wait 需要至少一个卡规格，如 dgx0011:0-7")
-        return wait_free(args.hosts, args)
-
-    group_hosts = [parse_cards(c)[0] for g in GROUPS for c in g["cards"]]
-    hosts = list(dict.fromkeys(group_hosts + (args.hosts or DEFAULT_HOSTS)))
-    if not hosts:
-        ap.error("没有预设主机，请在参数中给出主机名")
+        if not args.cards:
+            ap.error("--wait 需要至少一个卡规格，如 dgx0019:0-7")
+        outside = [h for h in dict.fromkeys(parse_cards(c)[0] for c in args.cards) if h not in HOSTS]
+        if outside:
+            ap.error(f"{' '.join(outside)} 不在查询范围内（{scope}）")
+        return wait_free(args.cards, args)
+    if args.cards:
+        ap.error(f"查询范围只在 nix 里定义（{scope}），这里不接受主机参数")
+    hosts = HOSTS
     st = Style(not args.no_color and sys.stdout.isatty() and "NO_COLOR" not in os.environ)
 
     if not args.watch:

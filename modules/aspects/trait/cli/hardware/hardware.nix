@@ -1,17 +1,17 @@
 # 关掉它你会失去：`infra hardware`——并发 ssh 到一组主机，表格展示 CPU / 内存 / GPU 使用情况与占用用户。
 #
-#   infra hardware status   总览。每张卡一行，按 settings.groups 分组展示，没被任何分组认领的卡归入
-#                           「借用」；`-f` 只看借用组里的空闲卡，`-v` 附带 CPU 用户，`-w 5` 每 5 秒原地
-#                           刷新；主机作参数可临时覆盖默认列表：`infra hardware status dgx0001 dgx0005`
+#   infra hardware status   总览。每张卡一行，按主机排列；`-f` 只看空闲卡，`-v` 附带 CPU 用户，
+#                           `-w 5` 每 5 秒原地刷新
 #   infra hardware tasks    逐个列出自己的 GPU 任务：完整命令 / 工作目录 / arena 登记
-#   infra hardware wait     `infra hardware wait dgx0011:0-7` 阻塞到这些卡空闲（无进程、显存低、arena
+#   infra hardware wait     `infra hardware wait dgx0019:0-7` 阻塞到这些卡空闲（无进程、显存低、arena
 #                           无未过期登记），等待期间用 OSC 7501 把所在终端标成 blocked，Rex 里一眼能看出
 #                           哪个 agent 卡在等 GPU
 #
 # 三个动作背后是同一个程序 hwstat.py（按标志切换模式），它不在 PATH 上。
 # 远端只需要 bash / top / ps（以及可选的 nvidia-smi），不需要装任何东西；连不上的主机单独报告。
 #
-# 可用条件：settings 里填了主机或分组。没填的机器上没有东西可查，领域标为不可用。
+# 查询范围只有一个来源：settings.hosts，由实体逐台写明。命令行不能增减主机，wait 的卡也必须
+# 落在范围内。没填的机器上没有东西可查，领域标为不可用。
 #
 # 同时给 Claude Code / Codex 各装一个 gpu-wait skill，让 agent 等卡时用它而不是自己写轮询。
 # skill 里写的是 gpu-wait（= hwstat --wait）的 store 绝对路径：容器里的 Claude 没有 ~/.nix-profile，
@@ -22,30 +22,13 @@
     settings.hosts = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
-      description = "`infra hardware status` 不带参数时探测的主机（ssh 目标，可用 ~/.ssh/config 里的别名）。";
+      description = "`infra hardware` 的查询范围：逐台写明的 ssh 目标（可用 ~/.ssh/config 里的别名），按此顺序展示。只写当前能 ssh 上的机器，不用区间推导。";
     };
 
-    settings.groups = lib.mkOption {
-      type = lib.types.listOf (
-        lib.types.submodule {
-          options = {
-            section = lib.mkOption {
-              type = lib.types.str;
-              description = "大组标题，相邻同名的分组共用一个标题。";
-            };
-            name = lib.mkOption {
-              type = lib.types.str;
-              description = "小组名。";
-            };
-            cards = lib.mkOption {
-              type = lib.types.listOf lib.types.str;
-              description = "组内的卡：`主机` 表示整机所有卡，`主机:0-1,3` 表示指定卡号。";
-            };
-          };
-        }
-      );
+    settings.retiring = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
       default = [ ];
-      description = "固定分组的卡，按顺序展示；其余可访问主机上的卡归入「借用」组。分组里的主机即使不在 hosts 里也会被探测。";
+      description = "集群机器迁移中会被移除的主机；`infra hardware status` 在主机名下标「将移除」，方便判断服务往哪部署。迁移结束后清空。";
     };
 
     settings.arenaRegistry = lib.mkOption {
@@ -70,13 +53,13 @@
             builtins.replaceStrings
               [
                 "@HOSTS@"
-                "@GROUPS@"
                 "@ARENA@"
+                "@RETIRING@"
               ]
               [
                 (builtins.toJSON cfg.hosts)
-                (builtins.toJSON cfg.groups)
                 (builtins.toJSON cfg.arenaRegistry)
+                (builtins.toJSON cfg.retiring)
               ] (
               builtins.readFile ./hwstat.py
             )
@@ -93,11 +76,7 @@
       {
         aor.cli.domains.hardware = {
           about = "计算集群与硬件状态";
-          unavailable =
-            if cfg.hosts == [ ] && cfg.groups == [ ] then
-              "未配置集群主机，见 settings.cli.hardware"
-            else
-              null;
+          unavailable = if cfg.hosts == [ ] then "未配置查询范围，见 settings.cli.hardware.hosts" else null;
           actions = [
             {
               name = "status";

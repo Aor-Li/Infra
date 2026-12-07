@@ -21,43 +21,24 @@
       dev.shell.execFish = true;
 
       cli.hardware = {
-        # 默认探测 dgx0001 … dgx0031
-        hosts = map (i: "dgx" + lib.fixedWidthNumber 4 i) (lib.range 1 31);
-        arenaRegistry = "/nfs/aor/arena/registry";
-        # 个人 GPU 资源（A/B 组划分同 arena 约定）+ 借用的 C/D/E 组，其余可访问的卡在 infra hardware 里算作「借用」
-        groups = [
-          {
-            section = "个人";
-            name = "A 组";
-            cards = [ "dgx0019" "dgx0020" ];
-          }
-          {
-            section = "个人";
-            name = "B 组";
-            cards = [ "dgx0028" "dgx0030" ];
-          }
-          {
-            section = "个人";
-            name = "辅助";
-            cards = [ "dgx0026:0-1" ];
-          }
-          # 分配来的借用机器：仍属借用（不是个人资源），只是固定成组方便看
-          {
-            section = "借用";
-            name = "C 组";
-            cards = [ "dgx0003" "dgx0004" ];
-          }
-          {
-            section = "借用";
-            name = "D 组";
-            cards = [ "dgx0015" "dgx0016" ];
-          }
-          {
-            section = "借用";
-            name = "E 组";
-            cards = [ "dgx0001" "dgx0002" ];
-          }
+        # 查询范围：dgx0001 … dgx0031 里当前能 ssh 上的 13 台（2026-12-03 逐台探测），其余 18 台已拒绝登录。
+        # 逐台写明，不用区间推导；机器增减时改这里。
+        hosts = [
+          "dgx0001"
+          "dgx0010"
+          "dgx0012"
+          "dgx0014"
+          "dgx0015"
+          "dgx0016"
+          "dgx0018"
+          "dgx0019"
+          "dgx0020"
+          "dgx0021"
+          "dgx0025"
+          "dgx0028"
+          "dgx0031"
         ];
+        arenaRegistry = "/nfs/aor/arena/registry";
       };
     };
   };
