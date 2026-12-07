@@ -37,6 +37,9 @@ const TURBOAI_VIA_PROXY = ["gitlab.philoai.xyz"];
 // 而 AI 线按延迟选中的美国专线带宽极小（实测 0.2MB/s，brew 装 chatgpt 时下到一半断流）。
 // 这些 CDN 不按地区拦截（经澳门节点实测 200、14MB/s），改走国外线
 const AI_CDN_DOMAINS = ["oaistatic.com"];
+// 强制直连的国外站点：GEOSITE geolocation-!cn 会把它们分到国外线，而站点自己拦代理出口。
+// VFS Global 签证预约（visa.vfsglobal.com 及其 API / 静态资源子域）对机场 IP 风控，要用本地出口访问
+const DIRECT_DOMAINS = ["vfsglobal.com"];
 const TEST_URL = __TEST_URL__;
 // AI 线的健康检查：不带 key 访问 Anthropic API，连得上时返回 401。只测 gstatic 会把「能上网但到不了
 // Anthropic」的节点当成可用而一直选着它（实际碰到过）。它分辨不了地区——香港节点同样返回 401，
@@ -146,6 +149,7 @@ function main(config, profileName) {
     "GEOSITE,private,DIRECT",
     "GEOIP,private,DIRECT,no-resolve",
     "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve", // tailscale
+    ...DIRECT_DOMAINS.map((d) => `DOMAIN-SUFFIX,${d},DIRECT`),
     ...AI_CDN_DOMAINS.map((d) => `DOMAIN-SUFFIX,${d},国外`),
     "GEOSITE,category-ai-!cn,AI",
     "GEOSITE,geolocation-!cn,国外",
