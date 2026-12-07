@@ -1,4 +1,5 @@
-# 关掉它你会失去：Codex CLI 本体、ACP 接入、桌面客户端、Matt Pocock skills，以及终端里子 agent 与长命令的运行指示。
+# 关掉它你会失去：Codex CLI 本体、ACP 接入、桌面客户端、Matt Pocock skills、终端里子 agent 与长命令的运行指示，
+# 以及 Rex server 重启后 Codex 会话的自动恢复。
 { inputs, ... }:
 {
   # 桌面客户端用的是 chatgpt cask（ChatGPT.app，bundle id 已是 com.openai.codex）；
@@ -14,6 +15,8 @@
 
       # Codex 只把主对话报给终端（OSC 7501 根记录），一轮结束就显示完成；这组 hook 把子 agent
       # 与跑得久的命令（含后台 terminal）补报成子记录，Rex 等终端据此继续显示运行中。
+      # 同一组 hook 还用 OSC 7577 上报 `codex resume <会话 id>`，Rex server 重启后据此把会话接回来
+      # （Claude Code 由 `rex skill setup` 装的 hook 上报，不需要这里管）。
       programStatus = pkgs.writers.writePython3Bin "codex-program-status" {
         flakeIgnore = [ "E501" ];
       } (builtins.readFile ./program-status/codex-program-status.py);
@@ -31,12 +34,14 @@
           pkgs.writers.writeJSON "plugin.json" {
             name = "program-status";
             version = "0.1.0";
-            description = "Report subagents and long-running commands to the terminal via OSC 7501";
+            description = "Report subagents, long-running commands (OSC 7501) and how to resume the session (OSC 7577) to the terminal";
           }
         } $out/.codex-plugin/plugin.json
         install -Dm644 ${
           pkgs.writers.writeJSON "hooks.json" {
             hooks = {
+              SessionStart = [ { hooks = [ hook ]; } ];
+              UserPromptSubmit = [ { hooks = [ hook ]; } ];
               SubagentStart = [ { hooks = [ hook ]; } ];
               SubagentStop = [ { hooks = [ hook ]; } ];
               PreToolUse = [

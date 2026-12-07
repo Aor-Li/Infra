@@ -16,9 +16,15 @@ Codex 自己只报根记录，一轮结束就是 done，后台 terminal 和还�
 
 记录 id：agent/<agent_id>（子 agent）、cmd/<tool_use_id>（命令）。
 协议：https://www.superlogical.com/rex/docs/build/program-status
+
+另外用 OSC 7577 把「怎么恢复这个会话」（codex resume <会话 id>）报给终端：Rex 自带 codex 的
+恢复规则，但 Codex 自己不上报，Rex 的 hook 也不替它报，不报的话 Rex server 重启后 pane 只剩 shell。
+会话在第一条消息之后才落盘，所以 SessionStart 与 UserPromptSubmit 都报；TUI 退出时 Rex 自己清记录。
+协议：https://www.superlogical.com/rex/docs/build/program-resume
 """
 
 import base64
+import hashlib
 import json
 import os
 import re
@@ -29,6 +35,7 @@ import time
 APP = "codex"
 MIN_RUNTIME = 10  # 秒；命令跑满这么久才算「长命令」
 FIND_TIMEOUT = 20  # 秒；PreToolUse 之后这么久还没找到命令进程就放弃
+UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 
 def b64(text):
@@ -57,6 +64,39 @@ def report(tty, state, rid, title="", msg=""):
     try:
         with open(tty, "w") as fh:
             fh.write(f"\033]7501;{body}\033\\")
+    except OSError:
+        pass
+
+
+def environ_of(pid, name):
+    try:
+        with open(f"/proc/{pid}/environ", "rb") as fh:
+            for item in fh.read().split(b"\0"):
+                key, _, value = item.partition(b"=")
+                if key == name.encode():
+                    return value.decode()
+    except (OSError, UnicodeDecodeError):
+        pass
+    return None
+
+
+def report_resume(tty, owner, session_id, cwd):
+    """报告的归属进程是 TUI（owner）：它退出，终端就丢掉这条记录。
+
+    token 取自 TUI 的环境而不是 hook 自己的：守护进程模式下 hook 不在 pane 里，环境里没有它。
+    没有 token 说明终端不支持这个协议，不报。
+    """
+    token = environ_of(owner, "OSC7577_TOKEN")
+    if not token or not UUID.fullmatch(session_id or ""):
+        return
+    argv = ",".join(b64(arg) for arg in ("codex", "resume", session_id))
+    body = f"pid={owner}:time={int(time.time())}:argv={argv}"
+    if os.path.isabs(cwd):
+        body += f":cwd={b64(cwd)}"
+    mac = hashlib.sha256(f"{body}:{token}".encode()).hexdigest()
+    try:
+        with open(tty, "w") as fh:
+            fh.write(f"\033]7577;{body}:mac={mac}\033\\")
     except OSError:
         pass
 
@@ -198,7 +238,11 @@ def handle_hook():
         return
     owner, tty = found
 
-    if event == "SubagentStart":
+    if event in ("SessionStart", "UserPromptSubmit"):
+        # 子 agent 的会话不是用户要回到的那个
+        if not data.get("agent_id"):
+            report_resume(tty, owner, data.get("session_id"), data.get("cwd") or "")
+    elif event == "SubagentStart":
         rid = "agent/" + segment(data.get("agent_id"))
         report(tty, "working", rid, data.get("agent_type") or "subagent")
     elif event == "SubagentStop":
