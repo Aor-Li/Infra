@@ -23,14 +23,17 @@
   };
 
   # HDMI 假负载的 EDID 只有 16:9 模式，且默认挑 3840×2160@24（串流被限在 24fps）。
-  # 用自定义模式换成 16:10，与 Mac 全屏（刘海下方）的可用区域同比例，Moonlight 不加黑边；
-  # 3200×2000 在缩放 1.25 下逻辑尺寸 2560×1600，界面大小与之前 1440p 显示器相当。
+  # 用自定义模式换成 MBP16 全屏（刘海下方）区域的物理像素 3456×2160（16:10），Moonlight 不加黑边、不缩放；
+  # 缩放 1.35 下逻辑尺寸正好 2560×1600，界面大小与之前 1440p 显示器相当。
   # 分辨率要与 trait/app/remote/moonlight.nix 的 width / height 一致，两端都不缩放。
+  # 不用 `mode custom=true`：niri 按普通 CVT 生成时序，像素时钟 642 MHz 超过 HDMI 2.0 的 600 MHz，
+  # 驱动拒绝后静默留在 EDID 首选的 3840×2160@24。改写 CVT 缩减消隐时序（`cvt -r 3456 2160 60`，481.75 MHz）。
+  # 核对实际模式：`niri msg outputs` 的 Current mode 应为 3456x2160 @ 59.958 Hz。
   # 按接口名匹配：换一个假负载不用改。
   den.aspects.Tobimune.homeManager.xdg.configFile."niri/host.kdl".text = ''
     output "HDMI-A-2" {
-        mode custom=true "3200x2000@60"
-        scale 1.25
+        modeline 481.75 3456 3504 3536 3616 2160 2163 2169 2222 "+hsync" "-vsync"
+        scale 1.35
     }
   '';
 
