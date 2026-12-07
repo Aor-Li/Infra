@@ -17,7 +17,7 @@
 # 安装脚本会顺带启用 rex.socket（按需拉起网关上的个人 server）。手机地址必须带上面的 socket 路径，
 # 否则连到的是网关自己的 server 而不是 dgx0020。
 #
-# 转发目标是 dgx0020 上的 rex-next（1.0.2-preview）；那个 server 换了 socket 路径时改 -L 的后半段。
+# 转发目标是 dgx0020 上常驻的个人 server（home-manager 的 rex.service）；它换了 socket 路径时改 -L 的后半段。
 # 9461 是 aor 在集群各节点上的 uid。远端 server 重启不需要重连：转发在每次连接时才打开目标 socket。
 [Unit]
 Description=Rex relay: dgx0020 rex server socket -> local socket (for single-hop ssh clients)
@@ -26,7 +26,7 @@ After=network-online.target
 [Service]
 RuntimeDirectory=rex-relay
 RuntimeDirectoryMode=0700
-ExecStart=/usr/bin/ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -L %t/rex-relay/server.sock:/run/user/9461/rex-next/server.sock dgx0020
+ExecStart=/usr/bin/ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -L %t/rex-relay/server.sock:/run/user/9461/rex/server.sock dgx0020
 Restart=always
 RestartSec=10
 
