@@ -20,6 +20,12 @@
         localPort = 17297;
         remoteSocket = "/run/user/9461/rex/server.sock";
       };
+      # 同一台机器上并存的新版 server（rex-next，1.0.2-preview），socket 在 rex-next/ 下
+      TurboAI-next = {
+        sshHost = "TurboAI";
+        localPort = 17299;
+        remoteSocket = "/run/user/9461/rex-next/server.sock";
+      };
       # aor@ali-cloud
       AliCloud = {
         localPort = 17298;
