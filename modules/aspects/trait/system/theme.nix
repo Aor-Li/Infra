@@ -11,6 +11,10 @@ let
     {
       stylix = {
         enable = true;
+        # nixpkgs / home-manager 跟 unstable，stylix 跟 master；上游开新版本周期时两边改版本号
+        # 有先后（HM 已是 27.05，stylix master 还标 26.11），这段时间每次求值都报版本不一致。
+        # 两边本来就都是最新的开发分支，没有可对齐的版本，关掉检查。
+        enableReleaseChecks = false;
         polarity = "dark";
         base16Scheme = "${pkgs.base16-schemes}/share/themes/catppuccin-mocha.yaml";
 
