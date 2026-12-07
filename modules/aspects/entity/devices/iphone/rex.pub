@@ -1,0 +1,9 @@
+# iPhone 上 Rex app 的 SSH 公钥（Settings → Remote Hosts → SSH Key 里生成，私钥不离开手机）。
+#
+# 这是一台外部设备：不由 nix 管理，不生成任何配置。本目录只记录它的身份和让它连上 Rex server 所需的载荷。
+# 手机不持有仓库的 age key，所以不用个人机器互联的那把共享密钥（entity/users/aor/ssh.nix），单独一把，
+# 丢了只需在登记过它的机器上删掉这一行。
+#
+# 登记在哪（都是手工追加到 ~/.ssh/authorized_keys，那些机器的 authorized_keys 不归 nix 管）：
+#   - TurboAI 网关 dgx0021：手机单跳 SSH 到网关，经同目录 rex-relay.service 转发到 dgx0020 的 Rex server
+ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBKtZbegV6g7ma7zX2wD6voOSK/wjxt2MrlKnRF9SGfgISy+jGiPFfuK8FEWZmMCCj1bitAEyvajujduJIuMnHkk= rex@iPhone

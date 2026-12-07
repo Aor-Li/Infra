@@ -44,6 +44,8 @@ modules/
 [`trait/network/vpn/tailscale.nix`](modules/aspects/trait/network/vpn/tailscale.nix) 的注释。
 绿联 NAS 作为外部设备记录在
 [`entity/devices/ugreen-nas`](modules/aspects/entity/devices/ugreen-nas/compose.yaml)。
+iPhone（Rex app 的 SSH 公钥与网关上的转发服务）记录在
+[`entity/devices/iphone`](modules/aspects/entity/devices/iphone/rex.pub)。
 
 ## 常用命令
 

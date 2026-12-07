@@ -1,0 +1,34 @@
+# TurboAI 网关 dgx0021 上的 systemd 用户服务：把 dgx0020 的 Rex server socket 转发成网关本地的 socket。
+#
+# 为什么要它：Rex iOS 的 ssh:// 地址只能单跳，而 dgx0020 要经网关跳转。网关本身是集群节点，在国内加速
+# 线路后面（手机到网关实测往返约 56ms，Tailscale 直连新加坡 350ms 以上），又能免密 ssh 到 dgx0020，
+# 所以让手机只连网关，由网关转一手。手机上的主机地址：
+#   ssh://aor@<网关地址>:<网关端口>/run/user/9461/rex-relay/server.sock
+# 网关地址与端口见 `ssh -G TurboAI-gw`（密文在 entity/homes/aor@turbo-ai/ssh-secrets.yaml）。
+#
+# dgx0021 没有 home-manager，这个文件是手工安装的（网关已开 linger，重启后自动拉起）：
+#   scp rex-relay.service TurboAI-gw:.config/systemd/user/
+#   ssh TurboAI-gw systemctl --user enable --now rex-relay.service
+# 卸载：systemctl --user disable --now rex-relay.service，再删掉该文件。
+#
+# 网关上还要有 rex 程序：Rex iOS 的 ssh:// 连接会在远端找 rex（PATH 或 ~/.local/bin/rex），没有就报
+# 「Rex isn't installed」；Mac 上走系统 ssh 的 socket 转发，不需要。免 root 安装到 ~/.local/bin：
+#   ssh TurboAI-gw 'curl -fsSL https://pkgs.superlogical.com/rex/install.sh | sh -s -- --user'
+# 安装脚本会顺带启用 rex.socket（按需拉起网关上的个人 server）。手机地址必须带上面的 socket 路径，
+# 否则连到的是网关自己的 server 而不是 dgx0020。
+#
+# 转发目标是 dgx0020 上的 rex-next（1.0.2-preview）；那个 server 换了 socket 路径时改 -L 的后半段。
+# 9461 是 aor 在集群各节点上的 uid。远端 server 重启不需要重连：转发在每次连接时才打开目标 socket。
+[Unit]
+Description=Rex relay: dgx0020 rex server socket -> local socket (for single-hop ssh clients)
+After=network-online.target
+
+[Service]
+RuntimeDirectory=rex-relay
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -L %t/rex-relay/server.sock:/run/user/9461/rex-next/server.sock dgx0020
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
