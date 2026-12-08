@@ -4,7 +4,9 @@
 #   harness/  agent 程序本体，一个 harness 一个叶子
 #   account/  订阅账号的保存与切换
 #   role/     （尚未建立）与 harness 无关的角色定义：指令、skill、权限。
-#             由各 harness 渲染成自己的格式；默认角色常驻为用户级配置，其余角色只在 Env 里生效。
+#             由各 harness 渲染成自己的格式，按进程显式选择，与工程开发环境独立。
+#             原生交互不隐式注入 Role；受管 workflow/daemon 以 coordinator Role 作为总控。
+#             已确认、待实现的 AgentEnv 与托管会话设计见 docs/adr/0003-managed-agent-execution.md。
 #
 # skill / prompt 等资产目前仍由各 harness 按自己默认的方式管理（如 Claude 的插件市场）。
 # role/ 落地后，Infra 也只写它声明拥有的文件，不接管 harness 的整个配置目录——

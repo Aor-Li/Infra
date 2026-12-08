@@ -392,6 +392,10 @@ Env 完全在 den 内。术语与判据写在 `trait/env/env.nix` 开头，新�
 `trait/env/project/project.nix`，取舍见 `docs/adr/0001`（锁定与工具链）和 `docs/adr/0002`（为什么留在 den 内）。
 新增、修改或绑定 Env 之前先读这几处。
 
+实现 Agent Role、AgentEnv、托管会话或 `infra agent` 时，先读 `docs/adr/0003-managed-agent-execution.md`。
+该 ADR 记录已确认、待实现的设计与验收条件；开发环境与 Agent 环境独立构建，在执行时组合，
+总控是 coordinator Role，CLI 使用 `infra agent run <chat|workflow|daemon>`。
+
 ```
 meta/env-class/            注册 devenv class，把 Project 解析成 flake 输出 devenvModules.<name>
 trait/dev/lang/<能力>      homeManager = 常驻的一面（Global Toolchain）；devenv = 按需的一面，选项 aor.env.<能力>.*
