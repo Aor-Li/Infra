@@ -66,7 +66,8 @@ sops --config modules/aspects/trait/security/secrets/.sops.yaml \
 对于已有的多 Host 加密配置，可用 `provides.encryptedConfig { name; sopsFile; identityFiles; }`
 封装，见 [TurboAI](../../../entity/homes/aor@turbo-ai/ssh.nix)。`config` 字段保留完整 Host 块，
 `identityFiles` 将密文字段映射到 `~/.ssh/` 下的文件名；框架只 Include 该目标的确切文件，
-不读取整个 `config.d`。这个构造器保留原始配置，下面的参数覆盖适用于 `provides.target`。
+不读取整个 `config.d`。每个文件单独占一行 `Include`（选项 `aor.ssh.includes`）：
+VSCode Remote-SSH 会丢弃一行多个路径的 `Include`，那样其中的 Host 不会出现在它的目标列表里。这个构造器保留原始配置，下面的参数覆盖适用于 `provides.target`。
 需要按平台追加的指令（如 TurboAI 网关只在 macOS 上走 ssh-direct）不写进密文，由 entity
 在同一个 aspect 里另写 `homeManager`：密文先被 Include，OpenSSH 又取首次赋值，写进去就覆盖不了。
 
