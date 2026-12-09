@@ -176,7 +176,8 @@ trait/
 └── cli/                    问：`infra` 的哪个领域？定制能力的命令行入口，见第 9 节
     ├── net/                    Clash 分流的查看、选择、调优
     ├── hardware/               计算集群的硬件状态
-    └── env/                    把代码仓绑定到 Project
+    ├── env/                    把代码仓绑定到 Project
+    └── repo/                   按 bare 布局克隆代码仓
 ```
 
 几处易混边界：

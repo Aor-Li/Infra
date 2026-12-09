@@ -39,6 +39,7 @@
       den.aspects.cli.hardware
       den.aspects.cli.net
       den.aspects.cli.env
+      den.aspects.cli.repo
     ];
 
     homeManager =
