@@ -1,0 +1,43 @@
+"""一次调用的环境：谁在调用、在哪台主机、状态目录和 harness 表在哪。"""
+import json
+import os
+import socket
+from pathlib import Path
+
+
+class Refused(Exception):
+    """动作被拒绝。消息直接给调用者看，要说明原因和下一步。"""
+
+
+class Context:
+    def __init__(self, environ=None, cwd=None):
+        env = self.environ = dict(os.environ if environ is None else environ)
+        self.cwd = Path(cwd or os.getcwd()).resolve()
+        self.host = env.get("INFRA_AGENT_HOST") or socket.gethostname()
+        self.state = Path(
+            env.get("INFRA_AGENT_STATE") or Path.home() / ".local/state/infra/agent"
+        )
+        # 调用者：程序在启动 Run 时写进环境的编号。没有就是用户本人。
+        self.run = env.get("INFRA_AGENT_RUN")
+        self.job = env.get("INFRA_AGENT_JOB")
+        self.root = env.get("INFRA_AGENT_ROOT")
+        self.in_rex = bool(env.get("REX_BLOCK"))
+
+    @property
+    def catalog(self):
+        path = self.environ.get("INFRA_AGENT_CATALOG")
+        if not path:
+            raise Refused("没有 harness 表：INFRA_AGENT_CATALOG 未设置")
+        return json.loads(Path(path).read_text())
+
+    @property
+    def is_user(self):
+        return self.run is None
+
+    @property
+    def is_main(self):
+        return self.run == "r1"
+
+    @property
+    def is_delegated(self):
+        return self.run is not None and self.run != "r1"

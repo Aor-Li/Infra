@@ -1,0 +1,67 @@
+# 关掉它你会失去：Role——与 harness 无关的职责定义，`infra agent` 按它启动 agent。
+#
+# 问：哪个 Role？一个 Role 一个叶子。
+#
+# Role 渲染成 store 里的只读产物，启动时经 harness 的启动参数叠加到用户日常的配置目录上，不为 Role 建
+# 独立配置目录；怎么渲染由各 harness 自己决定（见 ../harness/）。原生 claude / codex 不注入 Role。
+# 账号和模型不是 Role 的字段，是启动参数：同一个 Role 换账号不应该变成另一个 Role。
+# 取舍见 docs/adr/0003-managed-agent-execution.md，术语见 ../automation/automation.nix。
+#
+# 尚未实现的字段：subagents（声明禁用 harness 内置的子 agent）。
+{ den, ... }:
+{
+  den.aspects.ai.role = {
+    includes = [
+      den.aspects.ai.role.orchestrator
+      den.aspects.ai.role.reviewer
+    ];
+
+    homeManager =
+      { lib, ... }:
+      {
+        options.aor.agent.roles = lib.mkOption {
+          default = { };
+          description = "Role 的定义，按名字索引。由各 harness 渲染成启动说明。";
+          type = lib.types.attrsOf (
+            lib.types.submodule {
+              options = {
+                about = lib.mkOption {
+                  type = lib.types.str;
+                  description = "一句话说明这个 Role 做什么，显示给人看。";
+                };
+                instructions = lib.mkOption {
+                  type = lib.types.lines;
+                  description = "追加到系统提示的指令。保持简短：项目规范在项目仓里，方法在 skill 里。";
+                };
+                skills = lib.mkOption {
+                  type = lib.types.listOf lib.types.str;
+                  default = [ ];
+                  description = "点名这个 Role 该用的 skill。只是提示，不负责安装。";
+                };
+                access = lib.mkOption {
+                  type = lib.types.enum [
+                    "read"
+                    "write"
+                  ];
+                  description = "对 Root 的读写级别。read 由 harness 用系统级限制强制，只留 Run 目录可写。";
+                };
+                delegates = lib.mkOption {
+                  type = lib.types.listOf lib.types.str;
+                  default = [ ];
+                  description = "可以委派给哪些 Role。空表示没有委派权。";
+                };
+                approval = lib.mkOption {
+                  type = lib.types.enum [
+                    "auto"
+                    "ask"
+                  ];
+                  default = "auto";
+                  description = "权限确认方式：auto 沿用用户日常的自动审查，ask 逐次询问。没有全部放行。";
+                };
+              };
+            }
+          );
+        };
+      };
+  };
+}

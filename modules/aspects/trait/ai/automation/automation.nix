@@ -1,7 +1,7 @@
 # 关掉它你会失去：受管 Run——`infra agent` 背后的程序 agentctl、Playbook 与运行协议。
 #
-# 状态：设计已确认，尚未实现。本文件目前只有注释，不声明任何 aspect。为什么这样设计、否掉了哪些方案见
-# docs/adr/0003-managed-agent-execution.md。标着「暂存」的小节属于还没建立的目录，建立时搬过去。
+# 状态：第 1 片（只读贯通）已实现，其余按文末的分片进行。为什么这样设计、否掉了哪些方案见
+# docs/adr/0003-managed-agent-execution.md。
 #
 # ── 术语 ──────────────────────────────────────────────────────────────────────────────────────
 #
@@ -116,26 +116,19 @@
 # 「只由程序写 state/」因此只对 manifest、journal 和各 Run 的状态文件成立，靠约定而不是靠强制——
 # report 程序和 Run 的 Bash 在同一个沙箱里，程序能写的地方 Run 也能写。
 #
-# 只读用系统级限制实现，不靠模型自觉：
-#   Claude  叠加 sandbox（enabled、failIfUnavailable、allowUnsandboxedCommands = false），并用
-#           --disallowedTools 去掉 Edit / Write / NotebookEdit（沙箱只管 Bash 及其子进程）。
-#           只读的 Run 以它的 Run 目录为启动目录：沙箱默认只放开启动目录和每用户临时目录，Root 的其余
-#           部分自然只读，不需要写禁止规则。Workdir 作为初始输入告诉它。
-#   Codex   沙箱限制写入范围，只放开 Run 目录。参数组合待 Codex 切片实测。
+# 只读用系统级限制实现，不靠模型自觉。规则与 harness 无关，各 harness 在自己的 .nix 里给出做法和实测：
+#   - 只读的 Run 以它的 Run 目录为启动目录，harness 的沙箱只放开这一个目录；Workdir 作为初始输入告诉它。
+#   - harness 自带的写文件工具一并去掉或限制到 Run 目录（沙箱通常只管 shell 及其子进程）。
+#   - 程序不依赖任何 harness 自己的临时目录或状态目录：Run 需要落盘的东西都写在 Run 目录。
+#     harness 的沙箱若额外放开了别的目录（如它自己的临时目录），Root 不能建在那里面。
+#   Claude  见 ../harness/claude/claude.nix。
+#   Codex   参数组合待 Codex 切片实测。
 # report 的正文从标准输入读取，由程序写成证据文件。
 # 只读的 Run 里 report 也在沙箱中，只能写 Run 目录：它只写本 Run 的状态与回报。Job 的 journal、
 # Root 一层的占用登记由沙箱之外的动作对账——wait / show / spawn 等先读各 Run 目录的状态，再更新共享文件。
 # 因此占用是否仍被持有，以 Run 目录里的状态为准，登记文件只是它的索引。
 #
-# 实测（2026-12-10，dgx0020，Claude Code 2.1.337，bubblewrap 0.13.1）：
-#   - 启动目录设为 Run 目录时，Bash 写 Run 目录成功，写 Root 其它位置、上一级目录、Root 之外都报
-#     Read-only file system；Root 的 CLAUDE.md 仍被向上找到并加载；`git -C <Root> log / status / diff`
-#     正常。Workdir 子目录里的规则文件不会自动加载。
-#   - 不能反过来「denyWrite 整个 Root，再 allowWrite 其中的子目录」：禁止优先，子目录同样写不进去。
-#   - 每用户临时目录（/tmp/claude-<uid>/）在沙箱里始终可写，Root 放在它下面时只读不成立——验收用的
-#     临时 Root 不能建在 scratchpad 里。
-#   - excludedCommands 按绝对路径填写回报程序没有生效，匹配写法未查清。
-#   - 代价：只读的 Run 跑不了会往项目目录写产物的测试。片 2 再定是放开构建目录还是交给 implementer。
+# 代价：只读的 Run 跑不了会往项目目录写产物的测试。片 2 再定是放开构建目录还是交给 implementer。
 #
 # ── Rex 布局与恢复 ────────────────────────────────────────────────────────────────────────────
 #
@@ -160,30 +153,23 @@
 # 状态是普通 JSON 文件加只追加的 journal.jsonl，写入用临时文件加改名；不用 SQLite，不设常驻进程，每个动作
 # 是一个短命进程。占用登记是文件内容，flock 只用于修改文件的瞬间。与 Rex 的交互全部经 `rex` 命令行。
 #
-# ── 暂存：cli/agent 的动作（建 trait/cli/agent/ 时搬过去）──────────────────────────────────────
-#
-#   用户            run  resume  list  show  attach  stop  unlock
-#   Main Run        begin  finish  spawn  wait  send  close      （用户本人也可调用 wait、send、close）
-#   Delegated Run   report
+# ── 各动作的规则（入口与调用者分组见 trait/cli/agent/agent.nix）────────────────────────────────
 #
 # run       默认以 orchestrator 启动；--role 指定其它 Role；--bare 不带 Role、不注入任何自动化指令。
-#           --delegates 调整委派权（带 Role 只能收窄；--bare 默认无、可按次打开）。--account 选账号。
+#           待实现：--delegates 调整委派权（带 Role 只能收窄；--bare 默认无、可按次打开）、--account。
 # stop      有 running / blocked / interrupted 的 Delegated Run 时默认拒绝并列出，--force 才终止（记为
-#           exited）；然后关 pane、释放占用登记和 Task 锁、删 GC root。记录保留，Main Run 的对话不被杀掉。
+#           exited）；然后关 pane、释放占用登记和 Task 锁。记录保留，Main Run 的对话不被杀掉。
 # finish    --abandon 表示放弃；还有持有占用登记的 Delegated Run 时拒绝。
 # unlock    强制清除当前 Root 的占用登记和 Task 锁，先打印并要求确认；受管 Run 内调用被拒绝；是唯一可以在
 #           非归属主机改动登记的动作。
 # report    Run 不处于 running 时拒绝。
 # close     对 running 的 Run 需要 --force。
-# cli/agent 读 aor.control.automation 和 aor.control.env 并把它们接起来；本机没有 env 时直接启动，在记录里
-# 注明未激活。Run 启动时显式激活 Workdir 上已有的 Project 绑定，不重新绑定；有绑定而激活失败则 spawn 失败。
+# 待实现：Run 启动时显式激活 Workdir 上已有的 Project 绑定，不重新绑定；有绑定而激活失败则 spawn 失败。
 #
 # ── 暂存：实现分片与验收（各片完成后删掉对应的行）──────────────────────────────────────────────
 #
-#   0 前置实测   不写代码，实测第 1 片依赖的 Claude 行为：--settings 与用户级 settings 的列表项合并还是
-#                覆盖；--plugin-dir 叠加的插件里 /infra:feature 能否调用；后台命令完成通知在叠加下是否
-#                正常；--session-id 预定后 --resume 与叠加参数一起是否正常；有无文件系统级只读限制
-#   1 只读贯通   只支持 Claude 和默认账号；orchestrator、reviewer；/infra:feature；动作 run begin spawn
+#   0 前置实测   已完成（2026-12-10），结果记在 ../harness/claude/claude.nix 和上面的「权限」一节
+#   1 只读贯通   三层验收已通过（2026-12-10）。只支持 Claude 和默认账号；orchestrator、reviewer；/infra:feature；动作 run begin spawn
 #                wait report show list close finish stop unlock resume（resume 仅手动接回 Main Run）；
 #                Task 锁和读的占用登记；不激活开发环境
 #   2 写路径     implementer、写的占用登记、干净检查、HEAD 对比、审阅过期、send 与轮次、护栏、开发环境激活
@@ -207,4 +193,77 @@
 #   4. Main Run 收到后台通知，show 对账，把审阅结论告诉用户。
 #   5. 关掉 Main Run 的 pane，用 `infra agent resume` 接回，show 的内容与关闭前一致。
 #   6. finish、stop 之后占用登记和 Task 锁都已释放，记录仍在。
-{ }
+{ den, ... }:
+{
+  # 第 1 层验收：nix build .#checks.<system>.agentctl
+  perSystem =
+    { pkgs, ... }:
+    {
+      checks.agentctl =
+        pkgs.runCommand "agentctl-tests"
+          {
+            nativeBuildInputs = [
+              pkgs.python3
+              pkgs.git
+            ];
+          }
+          ''
+            cp -r ${./agentctl} agentctl
+            chmod -R u+w agentctl
+            patchShebangs agentctl/tests/fakes
+            export HOME=$TMPDIR
+            python3 -m unittest discover -s agentctl/tests -t .
+            touch $out
+          '';
+    };
+
+  den.aspects.ai.automation.homeManager =
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
+    let
+      package = pkgs.runCommand "agentctl" { } ''
+        mkdir -p $out/lib
+        cp -r ${./agentctl} $out/lib/agentctl
+        chmod -R u+w $out/lib/agentctl
+        rm -rf $out/lib/agentctl/tests
+      '';
+
+      catalog = pkgs.writers.writeJSON "agent-catalog.json" {
+        default_harness = "claude";
+        harnesses = config.aor.agent.launch;
+      };
+
+      # 不 export PYTHONPATH：run 会把这个进程换成 harness，环境变量会带进 agent 的对话里。
+      # INFRA_AGENT_CATALOG 可以由调用者预先给出，验收时用它换上假的 harness 表。
+      program = pkgs.writeShellApplication {
+        name = "agentctl";
+        text = ''
+          export INFRA_AGENT_CATALOG="''${INFRA_AGENT_CATALOG:-${catalog}}"
+          exec ${lib.getExe pkgs.python3} -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from agentctl.cli import main; sys.exit(main())' ${package}/lib "$@"
+        '';
+      };
+    in
+    {
+      options.aor.control.automation = lib.mkOption {
+        default = null;
+        description = "受管 Run 的控制接口；null 表示本机没有这个能力。";
+        type = lib.types.nullOr (
+          lib.types.submodule {
+            options.program = lib.mkOption {
+              type = lib.types.str;
+              description = "agentctl：第一个参数是动作名，其余参数原样交给该动作。";
+            };
+          }
+        );
+      };
+
+      config = {
+        aor.control.automation.program = lib.getExe program;
+        aor.agent.playbooks = ./playbook;
+      };
+    };
+}

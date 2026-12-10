@@ -151,9 +151,9 @@ trait/
 ├── ai/                     问：AI 能力的哪一部分？
 │   ├── harness/                agent 程序本体，一个 harness 一个叶子：claude / codex / opencode / pi …
 │   ├── account/                订阅账号的保存与切换
-│   ├── role/                   （尚未建立）与 harness 无关的职责定义，一个 Role 一个叶子
+│   ├── role/                   与 harness 无关的职责定义，一个 Role 一个叶子
 │   ├── skill/                  （尚未建立）skill 来源的统一管理，一个来源一个叶子
-│   └── automation/             （待实现，目前只有设计注释）受管 Run：agentctl 程序、Playbook 与运行协议
+│   └── automation/             受管 Run：agentctl 程序、Playbook 与运行协议
 │
 ├── app/                    问：这是哪一类日常应用？
 │   ├── browser/
@@ -179,7 +179,8 @@ trait/
     ├── net/                    Clash 分流的查看、选择、调优
     ├── hardware/               计算集群的硬件状态
     ├── env/                    把代码仓绑定到 Project
-    └── repo/                   按 bare 布局克隆代码仓
+    ├── repo/                   按 bare 布局克隆代码仓
+    └── agent/                  受管 Run 的启动、委派与查看
 ```
 
 几处易混边界：

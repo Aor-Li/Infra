@@ -6,7 +6,12 @@
   };
 
   den.aspects.ai.harness.claude.homeManager =
-    { pkgs, lib, ... }:
+    {
+      config,
+      pkgs,
+      lib,
+      ...
+    }:
     let
       inherit (pkgs.stdenv.hostPlatform) system;
 
@@ -56,8 +61,112 @@
           }
         } $out/hooks/hooks.json
       '';
+
+      # ── 受管 Run 的启动说明（格式见 ../harness.nix）─────────────────────────────────────────────
+      # Role 经启动参数叠加到用户日常的 ~/.claude 上，命令用 PATH 里的 claude，与日常使用是同一个。
+      # 实测（2026-12-10，Claude Code 2.1.337）：
+      #   - --settings 与用户级、项目级 settings 的列表项是合并，不是覆盖：deny 规则和 hook 三处同时生效。
+      #     因此用户级的 hook 压不住（含 Rex 装的 SessionStart 恢复上报）。
+      #   - --plugin-dir 叠加的插件里，标了 disable-model-invocation 的 skill 可以用 /infra:<名字> 触发。
+      #   - 后台命令的完成通知在叠加下正常；--session-id 预定后用 --resume 加同样的叠加参数可以接回，
+      #     叠加的规则、hook、插件在恢复后仍然生效。
+      #   - --disallowedTools 接受多个值，会吞掉后面的位置参数，所以初始输入放在 `--` 之后。
+      #   - 交互式启动在没信任过的目录会先弹确认框，默认选项是退出。
+      #     Root 被信任之后，在它下面全新的 Run 目录里启动不再弹（片 1 第 3 层实测）。这个确认框只能由用户回答。
+      #   - 交互式启动时 `--` 之后的初始输入照常作为第一条消息；--append-system-prompt-file 的 Role 说明生效，
+      #     只读的 Run 在沙箱里执行 `infra agent report` 能写进自己的 Run 目录。
+      #
+      # 只读 Role（定义见 ../../automation/automation.nix 的「权限」一节）在 Claude 上的做法：叠加 sandbox，
+      # 并用 --disallowedTools 去掉 Edit / Write / NotebookEdit（沙箱只管 Bash 及其子进程）。
+      # 实测（2026-12-10，dgx0020，Claude Code 2.1.337，bubblewrap 0.13.1）：
+      #   - 启动目录设为 Run 目录时，Bash 写 Run 目录成功，写 Root 其它位置、上一级目录、Root 之外都报
+      #     Read-only file system；Root 的 CLAUDE.md 仍被向上找到并加载；`git -C <Root> log / status / diff`
+      #     正常。Workdir 子目录里的规则文件不会自动加载。
+      #   - 不能反过来「denyWrite 整个 Root，再 allowWrite 其中的子目录」：禁止优先，子目录同样写不进去。
+      #   - 沙箱还始终放开 Claude 自己的每用户临时目录（/tmp/claude-<uid>/）。框架不使用这个目录；
+      #     它只意味着 Root 建在那下面时只读不成立。
+      #   - excludedCommands 按绝对路径填写回报程序没有生效，匹配写法未查清。
+      readOnly = {
+        sandbox = {
+          enabled = true;
+          failIfUnavailable = true;
+          allowUnsandboxedCommands = false;
+        };
+      };
+
+      renderRole =
+        name: role:
+        let
+          read = role.access == "read";
+          settings = pkgs.writers.writeJSON "claude-role-${name}-settings.json" (
+            lib.optionalAttrs read readOnly
+          );
+          prompt = pkgs.writeText "claude-role-${name}.md" (
+            role.instructions
+            + lib.optionalString (role.skills != [ ]) ''
+
+              这个 Role 该用的 skill：${lib.concatStringsSep "、" role.skills}。
+            ''
+          );
+        in
+        {
+          inherit (role) access delegates;
+          cwd = if read then "run_dir" else "workdir";
+          argv = [
+            "claude"
+            "--settings"
+            "${settings}"
+            "--append-system-prompt-file"
+            "${prompt}"
+          ]
+          ++ lib.optionals (role.approval == "ask") [
+            "--permission-mode"
+            "manual"
+          ]
+          ++ lib.optionals read [
+            "--disallowedTools"
+            "Edit"
+            "Write"
+            "NotebookEdit"
+          ]
+          ++ [
+            "--"
+            "{prompt}"
+          ];
+        };
+
+      playbookPlugin = pkgs.runCommand "claude-infra-plugin" { } ''
+        install -Dm644 ${
+          pkgs.writers.writeJSON "plugin.json" {
+            name = "infra";
+            description = "Playbooks for managed Runs, triggered by the user as /infra:<name>";
+          }
+        } $out/.claude-plugin/plugin.json
+        cp -r ${config.aor.agent.playbooks} $out/skills
+      '';
     in
     {
+      aor.agent.launch.claude = {
+        session = {
+          new = [
+            "--session-id"
+            "{session}"
+          ];
+          resume = [
+            "--resume"
+            "{session}"
+          ];
+        };
+        bare.argv = [ "claude" ];
+        roles = lib.mapAttrs renderRole config.aor.agent.roles;
+      }
+      // lib.optionalAttrs (config.aor.agent.playbooks != null) {
+        plugin = [
+          "--plugin-dir"
+          "${playbookPlugin}"
+        ];
+      };
+
       programs.claude-code = {
         enable = true;
         package = inputs.llm-agents.packages.${system}.claude-code;

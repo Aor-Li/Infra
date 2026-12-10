@@ -40,6 +40,7 @@
       den.aspects.cli.net
       den.aspects.cli.env
       den.aspects.cli.repo
+      den.aspects.cli.agent
     ];
 
     homeManager =

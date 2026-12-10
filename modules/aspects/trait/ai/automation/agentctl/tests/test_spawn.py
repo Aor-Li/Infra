@@ -1,0 +1,82 @@
+from .support import Case
+
+
+def option(argv, name):
+    return [argv[i + 1] for i, a in enumerate(argv) if a == name]
+
+
+class Spawn(Case):
+    def setUp(self):
+        super().setUp()
+        self.start_job()
+        self.ok("begin", "feature", run="r1")
+
+    def test_spawn_opens_an_unfocused_tab_running_the_role_from_the_catalog(self):
+        out = self.ok("spawn", "--role", "reviewer", "审阅 open.txt 的改动", run="r1").stdout
+
+        self.assertEqual(out.strip(), "r2")
+        (call,) = self.rex_calls()
+        head, command = call[: call.index("--")], call[call.index("--") + 1:]
+        run_dir = self.root / ".infra-agent" / self.job / "state" / "runs" / "r2"
+        self.assertEqual(head[:2], ["window", "new"])
+        self.assertTrue(head[2].startswith("reviewer·"))
+        self.assertIn("--focus=false", head)
+        self.assertIn("--keep-open", head)
+        self.assertEqual(option(head, "-c"), [str(run_dir)])  # 只读 Role 以 Run 目录为启动目录
+        self.assertEqual(
+            sorted(option(head, "--env")),
+            [f"INFRA_AGENT_JOB={self.job}", f"INFRA_AGENT_ROOT={self.root}", "INFRA_AGENT_RUN=r2"],
+        )
+        self.assertEqual(command[0], "fake-harness")
+        self.assertEqual(command[1], "--session-id")
+        self.assertEqual(command[3:6], ["--role", "reviewer", "--"])
+        prompt = command[6]
+        self.assertIn("审阅 open.txt 的改动", prompt)
+        self.assertIn(str(self.root), prompt)
+        self.assertIn(str(run_dir), prompt)
+        self.assertNotIn("--plugin-dir", command)
+
+    def test_a_spawned_run_is_recorded_as_running_and_holds_a_read_occupancy(self):
+        self.ok("spawn", "--role", "reviewer", "审阅", run="r1")
+
+        shown = self.json("show", run="r1")
+        (run,) = shown["runs"]
+        self.assertEqual(
+            (run["run"], run["role"], run["access"], run["status"], run["block"]),
+            ("r2", "reviewer", "read", "running", "block:b1"),
+        )
+        self.assertEqual(run["workdir"], str(self.root))
+        self.assertEqual(
+            [(o["run"], o["access"]) for o in shown["occupancy"]], [("r2", "read")]
+        )
+
+    def test_several_readers_may_share_the_root(self):
+        self.ok("spawn", "--role", "reviewer", "a", run="r1")
+        self.assertEqual(self.ok("spawn", "--role", "reviewer", "b", run="r1").stdout.strip(), "r3")
+        self.assertEqual(len(self.json("show", run="r1")["occupancy"]), 2)
+
+    def test_spawn_is_refused_for_a_role_the_caller_may_not_delegate(self):
+        err = self.refused("spawn", "--role", "orchestrator", "x", run="r1")
+        self.assertIn("reviewer", err)
+        self.assertEqual(self.rex_calls(), [])
+
+    def test_a_delegated_run_cannot_spawn(self):
+        self.ok("spawn", "--role", "reviewer", "x", run="r1")
+        err = self.refused("spawn", "--role", "reviewer", "y", run="r2")
+        self.assertIn("委派", err)
+
+    def test_spawn_outside_rex_is_refused(self):
+        err = self.refused("spawn", "--role", "reviewer", "x", run="r1", rex=False)
+        self.assertIn("Rex", err)
+        self.assertEqual(self.json("show", run="r1")["runs"], [])
+
+    def test_workdir_must_be_inside_the_root(self):
+        err = self.refused("spawn", "--role", "reviewer", "--workdir", str(self.tmp), "x", run="r1")
+        self.assertIn("Root", err)
+
+
+class SpawnWithoutTask(Case):
+    def test_first_spawn_creates_the_record_dir(self):
+        job = self.start_job()
+        self.ok("spawn", "--role", "reviewer", "x", run="r1")
+        self.assertTrue((self.root / ".infra-agent" / job / "state" / "runs" / "r2").is_dir())
