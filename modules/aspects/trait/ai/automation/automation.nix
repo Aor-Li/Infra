@@ -87,7 +87,8 @@
 #
 #   <Root>/.infra-agent/            占用登记、Task 锁（所有 Job 共用）；经 .git/info/exclude 忽略
 #   <Root>/.infra-agent/<job>/      spec.md、issues/NN-*.md、map.md、evidence/  沿用上游 skill 的布局，模型维护
-#   <Root>/.infra-agent/<job>/state/  manifest.json、journal.jsonl、runs/<run>/  只由程序写
+#   <Root>/.infra-agent/<job>/state/  manifest.json、journal.jsonl  只由程序写
+#   <Root>/.infra-agent/<job>/state/runs/<run>/  该 Run 的状态与回报（程序写），以及它自己的笔记和证据
 #   ~/.local/state/infra/agent/     本机的 Job 登记、Root 索引、GC root
 #
 # run 不往 Root 写任何东西，只在本机状态目录登记 Job。第一次 begin 或 spawn 时才在 Root 下建目录、写
@@ -109,10 +110,32 @@
 # Run 停在确认框上时，wait 以 attention 返回并指出 pane；检测靠 Role 叠加的 hook 把状态写进 Run 记录，
 # hook 不可用则退回靠 wait 超时。额度耗尽同理（Claude 的 StopFailure hook）。
 #
-# 「只读」的定义：不修改 Root 下除 Job 记录目录以外的任何内容。
-#   Claude  --disallowedTools 去掉编辑类工具，加自动审查。弱限制。
-#   Codex   沙箱限制写入范围，只放开记录目录。强限制，参数组合待实测。
-# report 的正文从标准输入读取，由程序写成证据文件，所以只读的 Role 不需要写文件的工具。
+# 「只读」的定义：除了本 Run 的目录 <Root>/.infra-agent/<job>/state/runs/<run>/ 之外，不修改 Root 下的任何
+# 内容。Run 目录是这个 Run 的可写目录：过程笔记、证据、进度都写在这里，Main Run 经 wait / show 读取。
+# 状态变化仍然只经 report：程序要在那一刻记录各仓 HEAD、释放占用登记，目录里的文件不代表完成。
+# 「只由程序写 state/」因此只对 manifest、journal 和各 Run 的状态文件成立，靠约定而不是靠强制——
+# report 程序和 Run 的 Bash 在同一个沙箱里，程序能写的地方 Run 也能写。
+#
+# 只读用系统级限制实现，不靠模型自觉：
+#   Claude  叠加 sandbox（enabled、failIfUnavailable、allowUnsandboxedCommands = false），并用
+#           --disallowedTools 去掉 Edit / Write / NotebookEdit（沙箱只管 Bash 及其子进程）。
+#           只读的 Run 以它的 Run 目录为启动目录：沙箱默认只放开启动目录和每用户临时目录，Root 的其余
+#           部分自然只读，不需要写禁止规则。Workdir 作为初始输入告诉它。
+#   Codex   沙箱限制写入范围，只放开 Run 目录。参数组合待 Codex 切片实测。
+# report 的正文从标准输入读取，由程序写成证据文件。
+# 只读的 Run 里 report 也在沙箱中，只能写 Run 目录：它只写本 Run 的状态与回报。Job 的 journal、
+# Root 一层的占用登记由沙箱之外的动作对账——wait / show / spawn 等先读各 Run 目录的状态，再更新共享文件。
+# 因此占用是否仍被持有，以 Run 目录里的状态为准，登记文件只是它的索引。
+#
+# 实测（2026-12-10，dgx0020，Claude Code 2.1.337，bubblewrap 0.13.1）：
+#   - 启动目录设为 Run 目录时，Bash 写 Run 目录成功，写 Root 其它位置、上一级目录、Root 之外都报
+#     Read-only file system；Root 的 CLAUDE.md 仍被向上找到并加载；`git -C <Root> log / status / diff`
+#     正常。Workdir 子目录里的规则文件不会自动加载。
+#   - 不能反过来「denyWrite 整个 Root，再 allowWrite 其中的子目录」：禁止优先，子目录同样写不进去。
+#   - 每用户临时目录（/tmp/claude-<uid>/）在沙箱里始终可写，Root 放在它下面时只读不成立——验收用的
+#     临时 Root 不能建在 scratchpad 里。
+#   - excludedCommands 按绝对路径填写回报程序没有生效，匹配写法未查清。
+#   - 代价：只读的 Run 跑不了会往项目目录写产物的测试。片 2 再定是放开构建目录还是交给 implementer。
 #
 # ── Rex 布局与恢复 ────────────────────────────────────────────────────────────────────────────
 #
