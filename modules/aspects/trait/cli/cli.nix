@@ -62,7 +62,7 @@
         rows = items: lib.concatMapStringsSep "\n" (it: "  ${pad (widest (map (i: i.name) items)) it.name}  ${it.about}") items;
 
         topHelp = ''
-          infra：本仓定制能力的命令行入口
+          infra：Nix Infra 配置仓提供的命令行工具
 
           用法：infra <领域> <动作> [参数…]
                 infra <领域> --help

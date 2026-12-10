@@ -101,7 +101,7 @@
     in
     {
       aor.cli.domains.repo = {
-        about = "代码仓的本地布局";
+        about = "代码仓：统一本地目录布局，一个分支一个工作区";
         actions = [
           {
             name = "clone";

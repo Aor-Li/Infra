@@ -75,7 +75,7 @@
       in
       {
         aor.cli.domains.hardware = {
-          about = "计算集群与硬件状态";
+          about = "计算资源：掌握集群的占用情况，找到并等到可用的 GPU";
           unavailable = if cfg.hosts == [ ] then "未配置查询范围，见 settings.cli.hardware.hosts" else null;
           actions = [
             {

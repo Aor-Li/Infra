@@ -58,11 +58,11 @@
     in
     {
       aor.cli.domains.net = {
-        about = "网络与代理";
+        about = "网络代理：让各类流量走合适的出口，出问题能快速定位和修复";
       }
       // (
         if clash == null then
-          { unavailable = "需要 network.proxy.clash，它目前只在 macOS 上配置"; }
+          { unavailable = "未启用 Clash 代理，目前只在 macOS 上配置"; }
         else
           {
             actions = [

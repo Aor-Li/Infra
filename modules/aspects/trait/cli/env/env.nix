@@ -15,11 +15,11 @@
     in
     {
       aor.cli.domains.env = {
-        about = "按需环境（Env）";
+        about = "开发环境：每个代码仓一套，进入目录时生效、离开即失效";
       }
       // (
         if env == null then
-          { unavailable = "需要 env.runtime"; }
+          { unavailable = "未启用 env.runtime"; }
         else
           {
             actions = [
