@@ -13,6 +13,7 @@
   den.aspects.ai.role = {
     includes = [
       den.aspects.ai.role.orchestrator
+      den.aspects.ai.role.implementer
       den.aspects.ai.role.reviewer
     ];
 

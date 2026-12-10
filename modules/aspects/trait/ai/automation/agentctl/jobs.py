@@ -42,7 +42,7 @@ def create(ctx, *, root, harness, role, delegates, session):
         "delegates": delegates,
         "session": session,
         "status": "active",
-        "devenv": "未激活",  # 第 1 片不激活开发环境，如实记下
+        "devenv": "未记录",  # 启动 Main Run 时由 exec_main 填上
         "created": time.time(),
     }
     save(ctx, record)

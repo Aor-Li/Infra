@@ -5,8 +5,8 @@ import subprocess
 from .context import Refused
 
 
-def _rex(*args):
-    return subprocess.run(["rex", *args], capture_output=True, text=True)
+def _rex(*args, stdin=None):
+    return subprocess.run(["rex", *args], capture_output=True, text=True, input=stdin)
 
 
 def new_window(label, *, cwd, env, argv):
@@ -32,3 +32,10 @@ def pane_state(block):
 
 def close_window(window):
     _rex("window", "close", window)
+
+
+def send(block, text):
+    """把一段文字作为一次输入提交给 pane 里的 harness。正文走标准输入，不受开头字符影响。"""
+    p = _rex("send", "--submit", "-b", block, stdin=text)
+    if p.returncode != 0:
+        raise Refused(f"Rex 没能把输入送进 {block}：{p.stderr.strip()}")

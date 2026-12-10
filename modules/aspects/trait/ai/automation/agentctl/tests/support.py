@@ -23,17 +23,25 @@ CATALOG = {
             "bare": {"argv": ["fake-harness"]},
             "roles": {
                 "orchestrator": {
-                    "access": "write", "delegates": ["reviewer"], "cwd": "workdir",
+                    "access": "write", "delegates": ["reviewer", "implementer"], "cwd": "workdir",
                     "argv": ["fake-harness", "--role", "orchestrator", "--", "{prompt}"],
                 },
                 "reviewer": {
                     "access": "read", "delegates": [], "cwd": "run_dir",
                     "argv": ["fake-harness", "--role", "reviewer", "--", "{prompt}"],
                 },
+                "implementer": {
+                    "access": "write", "delegates": [], "cwd": "workdir",
+                    "argv": ["fake-harness", "--role", "implementer", "--", "{prompt}"],
+                },
             },
         }
     },
 }
+
+
+def option(argv, name):
+    return [argv[i + 1] for i, a in enumerate(argv) if a == name]
 
 
 class Case(unittest.TestCase):
@@ -73,7 +81,10 @@ class Case(unittest.TestCase):
             env["INFRA_AGENT_ROOT"] = str(root or self.root)
         return env
 
-    def ctl(self, *args, cwd=None, stdin="", **who):
+    def ctl(self, *args, cwd=None, stdin="", activate=None, **who):
+        if activate:  # `infra` 在动作名之前传入的激活程序
+            args = ("--env-activate", str(HERE / "fakes" / "fake-activate"), *args)
+            who["extra"] = {**(who.get("extra") or {}), "FAKE_ACTIVATE": activate}
         return subprocess.run(
             [sys.executable, "-m", "agentctl", *args],
             cwd=cwd or self.root, env=self.env(**who), input=stdin,
@@ -113,6 +124,32 @@ class Case(unittest.TestCase):
     def rex_calls(self):
         p = self.rexdir / "calls.jsonl"
         return [json.loads(l)["argv"] for l in p.read_text().splitlines()] if p.exists() else []
+
+    def sent(self):
+        """经 rex send 送进各 pane 的输入：（block，正文）。"""
+        p = self.rexdir / "calls.jsonl"
+        calls = [json.loads(l) for l in p.read_text().splitlines()] if p.exists() else []
+        return [(c["argv"][c["argv"].index("-b") + 1], c["stdin"])
+                for c in calls if c["argv"][:1] == ["send"]]
+
+    def git(self, *args, repo=None):
+        p = subprocess.run(
+            ["git", "-C", str(repo or self.root), "-c", "user.name=t", "-c", "user.email=t@t",
+             "-c", "protocol.file.allow=always", *args],
+            check=True, capture_output=True, text=True,
+        )
+        return p.stdout.strip()
+
+    def commit(self, name, text, repo=None):
+        """在仓里提交一个文件，返回新的 HEAD。"""
+        repo = repo or self.root
+        (repo / name).write_text(text)
+        self.git("add", name, repo=repo)
+        self.git("commit", "-q", "-m", name, repo=repo)
+        return self.git("rev-parse", "HEAD", repo=repo)
+
+    def dir_of(self, run):
+        return self.root / ".infra-agent" / self.job / "state" / "runs" / run
 
     def set_block(self, block, state):
         p = self.rexdir / "blocks.json"

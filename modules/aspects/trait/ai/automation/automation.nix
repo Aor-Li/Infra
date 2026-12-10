@@ -1,6 +1,6 @@
 # 关掉它你会失去：受管 Run——`infra agent` 背后的程序 agentctl、Playbook 与运行协议。
 #
-# 状态：第 1 片（只读贯通）已实现，其余按文末的分片进行。为什么这样设计、否掉了哪些方案见
+# 状态：第 1 片（只读贯通）、第 2 片（写路径）已实现，其余按文末的分片进行。为什么这样设计、否掉了哪些方案见
 # docs/adr/0003-managed-agent-execution.md。
 #
 # ── 术语 ──────────────────────────────────────────────────────────────────────────────────────
@@ -29,9 +29,9 @@
 # 调用者是谁，由程序在启动 Run 时写入的 Run 编号判断。
 #
 # 三个计数护栏，默认值放本 aspect 的 settings：
-#   一个 Job 同时存活的 Delegated Run   6
+#   一个 Job 同时存活的 Delegated Run   6    回报过但还没 close 的也算：它的进程还在
 #   一个 Run 的轮次                      5
-#   一个 Task 的累计委派次数            30
+#   一个 Task 的累计委派次数            30    spawn 和每个新的一轮各算一次；没有 Task 时记在 Job 上
 # 触发时 spawn / send 拒绝，要求先向用户说明并取得同意；同意后带 --over-limit 重试，记入 journal。
 # 程序无法验证同意。订阅账号下无法按金额设上限（--max-budget-usd 只对非交互模式有效）。
 #
@@ -61,7 +61,9 @@
 #
 # 委派写之前检查工作区：Root 下任一仓有已跟踪文件的未提交修改或暂存内容就拒绝；submodule 指针变化不算；
 # 未跟踪文件只列出。委派读不拒绝，只记录，该次审阅标为「针对未提交状态」。
-# 审阅过期：审阅开始之后该 Root 又有写的 Run 运行过，即标为过期；同时记各仓的 SHA。
+# 审阅过期：审阅开始之后该 Root 又有写的 Run 运行过（不分 Job），即标为过期；同时记各仓的 SHA，
+# 某个仓的 HEAD 与审阅开始时不同也标为过期——Main Run 自己的提交不经过占用登记，只能从这里看出来。
+# 过期在 show 时算出，不写回记录。
 #
 # Delegated Run 在当前分支直接提交。推送、建 MR、提交根仓的子仓指针遵循项目自己的规则，且需要用户明确要求。
 #
@@ -76,8 +78,9 @@
 # 记录是唯一真相，通知只是提示：Main Run 每次启动、恢复、收到通知之后先 show 对账。
 # wait 默认放后台，靠 harness 的后台命令完成通知回收；harness 不支持时前台阻塞。wait 用轮询。
 #
-# done、failed、blocked、interrupted 接受 send；running、exited、closed 不接受。对 done / failed 的 send
-# 是新的一轮：重新取占用登记、重新做干净检查和 HEAD 记录，轮次加一，必须再次 report。
+# done、failed、blocked、interrupted 接受 send；running、exited、closed 不接受，pane 里的进程已经不在时
+# 同样不接受。对 done / failed 的 send 是新的一轮：重新取占用登记、重新做干净检查和 HEAD 记录，轮次加一，
+# 必须再次 report。对 blocked / interrupted 的 send 是答复：仍在原来那一轮，占用登记一直持有。
 # 运行协议的默认做法：同一票据的返工发回原 Run；新票据开新 Run；原 Run 已退出或上下文不可靠时开新的。
 #
 # ── 记录 ──────────────────────────────────────────────────────────────────────────────────────
@@ -128,7 +131,8 @@
 # Root 一层的占用登记由沙箱之外的动作对账——wait / show / spawn 等先读各 Run 目录的状态，再更新共享文件。
 # 因此占用是否仍被持有，以 Run 目录里的状态为准，登记文件只是它的索引。
 #
-# 代价：只读的 Run 跑不了会往项目目录写产物的测试。片 2 再定是放开构建目录还是交给 implementer。
+# 代价：只读的 Run 跑不了会往项目目录写产物的测试。这类测试交给 implementer 跑，结果写进它的回报，
+# reviewer 读回报里的证据；不为只读的 Run 放开构建目录——放开之后「只读」就不再能一句话说清。
 #
 # ── Rex 布局与恢复 ────────────────────────────────────────────────────────────────────────────
 #
@@ -149,7 +153,10 @@
 # agentctl/ 是标准库 Python 的多模块包（记录、占用登记、状态转移、Rex 调用、启动），不放 PATH，经 store
 # 路径由 `infra` 调用；本 aspect 经 aor.control.automation 公开程序路径。
 # 程序不认识任何 harness，也不认识 devenv：按「harness + Role + 账号」查 catalog.json 拼命令，激活开发
-# 环境的方式作为参数传入（见 trait/env/runtime/devenv.nix）。
+# 环境的程序由 `infra` 放在动作名之前传入（--env-activate，约定见 agentctl/launch.py 的 activation）。
+# Run 启动时激活 Workdir 上已有的 Project 绑定，不重新绑定：没有绑定就直接启动并在记录里注明；有绑定而
+# 激活失败则拒绝启动。Main Run 由用户的 shell 启动，shell 里已经激活时直接沿用。
+# 程序一侧已实现并用假的激活程序测过；Env 一侧的激活程序尚未提供，`infra agent` 目前不传这个参数。
 # 状态是普通 JSON 文件加只追加的 journal.jsonl，写入用临时文件加改名；不用 SQLite，不设常驻进程，每个动作
 # 是一个短命进程。占用登记是文件内容，flock 只用于修改文件的瞬间。与 Rex 的交互全部经 `rex` 命令行。
 #
@@ -162,9 +169,9 @@
 # finish    --abandon 表示放弃；还有持有占用登记的 Delegated Run 时拒绝。
 # unlock    强制清除当前 Root 的占用登记和 Task 锁，先打印并要求确认；受管 Run 内调用被拒绝；是唯一可以在
 #           非归属主机改动登记的动作。
-# report    Run 不处于 running 时拒绝。
+# report    Run 不处于 running 时拒绝。写的 Run 回报时程序记录各仓 HEAD 的变化和未提交的修改。
+# send      正文经 Rex 作为一次输入提交给对方的 pane。Main Run 和用户都可以调用。
 # close     对 running 的 Run 需要 --force。
-# 待实现：Run 启动时显式激活 Workdir 上已有的 Project 绑定，不重新绑定；有绑定而激活失败则 spawn 失败。
 #
 # ── 暂存：实现分片与验收（各片完成后删掉对应的行）──────────────────────────────────────────────
 #
@@ -172,7 +179,8 @@
 #   1 只读贯通   三层验收已通过（2026-12-10）。只支持 Claude 和默认账号；orchestrator、reviewer；/infra:feature；动作 run begin spawn
 #                wait report show list close finish stop unlock resume（resume 仅手动接回 Main Run）；
 #                Task 锁和读的占用登记；不激活开发环境
-#   2 写路径     implementer、写的占用登记、干净检查、HEAD 对比、审阅过期、send 与轮次、护栏、开发环境激活
+#   2 写路径     三层验收已通过（2026-12-10）。implementer、写的占用登记、干净检查、HEAD 对比、
+#                审阅过期、send 与轮次、护栏；开发环境激活只做了程序一侧，等 Env 提供激活程序后接通
 #   3 恢复       Rex 自动恢复、interrupted、attention 的两个 hook、GC root、attach
 #   4 账号       具名账号、--account、容器账号（与片 2 互不依赖，可对调）
 #   5 Codex      第二种 harness、只读沙箱、Codex 多账号
@@ -186,6 +194,12 @@
 #   3. 真的 Claude 加临时 Root，不碰真实项目。每批开跑前先列出要跑的项目和大约起几个会话，用户同意后才跑。
 # switch 只由用户执行。
 #
+# 第 2 片的验收场景（临时仓，接在第 1 片的场景之后）：
+#   1. Main Run 有未提交的修改时委派 implementer 被拒绝；提交后委派成功，它出现在新标签页并在 Workdir 启动。
+#   2. implementer 提交后 report，show 列出它移动了哪个仓的 HEAD。
+#   3. 委派 reviewer 审这次提交；Main Run 用 send 把审阅意见发回 implementer，它进入第 2 轮并再次 report。
+#   4. show 把第 3 步的审阅标为过期。
+#
 # 第 1 片的验收场景（临时仓里预置一处有问题的改动）：
 #   1. `infra agent run` 进入 orchestrator 对话。
 #   2. 用户输入 /infra:feature，它执行 begin，再 spawn 一个 reviewer。
@@ -193,8 +207,26 @@
 #   4. Main Run 收到后台通知，show 对账，把审阅结论告诉用户。
 #   5. 关掉 Main Run 的 pane，用 `infra agent resume` 接回，show 的内容与关闭前一致。
 #   6. finish、stop 之后占用登记和 Task 锁都已释放，记录仍在。
-{ den, ... }:
+{ den, lib, ... }:
 {
+  den.aspects.ai.automation.settings = {
+    maxLiveRuns = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 6;
+      description = "护栏：一个 Job 同时存活的 Delegated Run 数。";
+    };
+    maxRounds = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 5;
+      description = "护栏：一个 Delegated Run 的轮次。";
+    };
+    maxDelegations = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 30;
+      description = "护栏：一个 Task 的累计委派次数。";
+    };
+  };
+
   # 第 1 层验收：nix build .#checks.<system>.agentctl
   perSystem =
     { pkgs, ... }:
@@ -222,9 +254,12 @@
       config,
       lib,
       pkgs,
+      settings,
       ...
     }:
     let
+      limits = settings.ai.automation;
+
       package = pkgs.runCommand "agentctl" { } ''
         mkdir -p $out/lib
         cp -r ${./agentctl} $out/lib/agentctl
@@ -235,6 +270,11 @@
       catalog = pkgs.writers.writeJSON "agent-catalog.json" {
         default_harness = "claude";
         harnesses = config.aor.agent.launch;
+        limits = {
+          live_runs = limits.maxLiveRuns;
+          rounds = limits.maxRounds;
+          delegations = limits.maxDelegations;
+        };
       };
 
       # 不 export PYTHONPATH：run 会把这个进程换成 harness，环境变量会带进 agent 的对话里。
@@ -255,7 +295,7 @@
           lib.types.submodule {
             options.program = lib.mkOption {
               type = lib.types.str;
-              description = "agentctl：第一个参数是动作名，其余参数原样交给该动作。";
+              description = "agentctl：`[--env-activate <激活程序>] <动作名> [参数…]`，动作名之后的参数原样交给该动作。";
             };
           }
         );

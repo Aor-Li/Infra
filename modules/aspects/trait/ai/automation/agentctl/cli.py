@@ -5,7 +5,7 @@ import os
 import sys
 import uuid
 
-from . import jobs, launch, records, runs, store, tasks
+from . import jobs, launch, records, repos, runs, store, tasks
 from . import records as records_mod
 from .context import Context, Refused
 
@@ -18,19 +18,21 @@ def cmd_run(ctx, args):
     if outer:
         print(f"提示：{ctx.cwd} 处在另一个 Root 之内（{outer}）。在这里登记 Task 或委派会被拒绝，"
               f"要做任务请到 {outer} 启动。", file=sys.stderr)
+    activation = launch.activation(ctx, ctx.cwd, inherited=True)  # 激活失败就不登记 Job
     session = str(uuid.uuid4())
     job = jobs.create(
         ctx, root=ctx.cwd, harness=harness, role=role,
         delegates=spec["delegates"], session=session,
     )
-    exec_main(ctx, entry, job)
+    exec_main(ctx, entry, job, activation)
 
 
-def exec_main(ctx, entry, job, resume=False):
+def exec_main(ctx, entry, job, activation=None, resume=False):
     """在当前 pane 里把进程换成 harness。之后这个进程就是 Main Run。"""
     root = job["root"]
-    argv = launch.command(entry, job["role"], session=job["session"], resume=resume,
-                          root=root, workdir=root)
+    job["devenv"], wrap = activation or launch.activation(ctx, root, inherited=True)
+    argv = wrap + launch.command(entry, job["role"], session=job["session"], resume=resume,
+                                 root=root, workdir=root)
     env = {
         **ctx.environ,
         "INFRA_AGENT_JOB": job["job"],
@@ -221,8 +223,29 @@ def cmd_spawn(ctx, args):
     job = delegating_job(ctx)
     runs.reconcile(ctx, job)
     run = runs.spawn(ctx, job, role=args.role, workdir=args.workdir or ctx.cwd,
-                     ticket=args.ticket, label=args.label)
+                     ticket=args.ticket, label=args.label, over_limit=args.over_limit)
     print(run["run"])
+    note_untracked(run)
+
+
+def note_untracked(run):
+    """未跟踪文件不拦委派，只列出来：写的 Run 可能把它们一起提交。"""
+    untracked = run["rounds"][-1]["untracked"]
+    if run["access"] == "write" and untracked:
+        for repo, files in sorted(untracked.items()):
+            print(f"提示：{repo} 有未跟踪文件：{'、'.join(files[:8])}{' 等' if len(files) > 8 else ''}",
+                  file=sys.stderr)
+
+
+def cmd_send(ctx, args):
+    not_from_delegated(ctx, "send")
+    job, run = resolve(ctx, args.run)
+    if run is None:
+        raise Refused("send 要给出 Run 编号，例如 r2。用 infra agent show 查看。")
+    owned(ctx, job, "send")
+    record = runs.send(ctx, job, run, args.message, over_limit=args.over_limit)
+    print(f"已发给 {run}：第 {record['round']} 轮，running")
+    note_untracked(record)
 
 
 def cmd_report(ctx, args):
@@ -247,8 +270,10 @@ def cmd_show(ctx, args):
         view = runs.load(job, run)
         if view is None:
             raise Refused(f"Job {job['job']} 里没有 Run {run}。")
+        runs.review_state(job, [view])
     else:
-        view = {**job, "task": tasks.current(job), "runs": runs.all_of(job), "occupancy": []}
+        view = {**job, "task": tasks.current(job), "occupancy": [],
+                "runs": runs.review_state(job, runs.all_of(job))}
         if records.agent_dir(job["root"]).is_dir():
             with store.locked(records.agent_dir(job["root"])):
                 view["occupancy"] = runs.occupancy(job["root"])
@@ -260,8 +285,23 @@ def render_run(r):
              f"  Workdir：{r['workdir']}",
              f"  pane：{r.get('block', '无')}",
              f"  票据：{r['ticket'].splitlines()[0]}"]
+    if r.get("devenv"):
+        lines.append(f"  开发环境：{r['devenv']}")
     for rep in r["reports"]:
         lines.append(f"  第 {rep['round']} 轮回报 {rep['verdict']}：{rep['evidence']}")
+        changes = rep.get("changes")
+        if changes is not None:
+            for c in changes["repos"]:
+                lines.append(f"    {c['repo']}：{repos.short(c['from'])} → {repos.short(c['to'])}")
+            if not changes["repos"]:
+                lines.append("    没有新的提交")
+            for repo in changes["uncommitted"]:
+                lines.append(f"    {repo} 留有未提交的修改")
+    review = r.get("review")
+    if review and review["uncommitted"]:
+        lines.append("  这次审阅针对的是未提交状态")
+    for reason in (review or {}).get("stale", []):
+        lines.append(f"  审阅已过期：{reason}")
     return "\n".join(lines)
 
 
@@ -270,6 +310,7 @@ def render_job(v):
     lines = [
         f"Job {v['job']}  {v['status']}  Role {v['role'] or '无'}  主机 {v['host']}",
         f"  Root：{v['root']}",
+        f"  开发环境：{v.get('devenv', '未记录')}",
         f"  记录目录：{records.job_dir(v)}",
         f"  Task：{task['playbook']}（{task['status']}）" if task else "  Task：无",
     ]
@@ -281,6 +322,8 @@ def render_job(v):
 
 def parser():
     p = argparse.ArgumentParser(prog="infra agent")
+    # 由 `infra` 在动作名之前传入，不是给使用者的参数
+    p.add_argument("--env-activate", help=argparse.SUPPRESS)
     sub = p.add_subparsers(dest="action", required=True)
 
     s = sub.add_parser("run", help="在当前终端启动一个 agent 会话")
@@ -322,8 +365,15 @@ def parser():
     s.add_argument("--role", required=True)
     s.add_argument("--workdir")
     s.add_argument("--label", help="标签页名字里角色之后的部分，默认取票据的开头")
+    s.add_argument("--over-limit", action="store_true", help="用户同意之后，越过委派数量的上限")
     s.add_argument("ticket", help="交给它的票据或说明")
     s.set_defaults(fn=cmd_spawn)
+
+    s = sub.add_parser("send", help="给回报过的子 agent 发新的指令或答复")
+    s.add_argument("run", metavar="RUN")
+    s.add_argument("--over-limit", action="store_true", help="用户同意之后，越过轮次或委派数量的上限")
+    s.add_argument("message", help="指令或答复")
+    s.set_defaults(fn=cmd_send)
 
     s = sub.add_parser("report", help="子 agent 回报这一轮的结果，正文从标准输入读取")
     s.add_argument("verdict", choices=["done", "failed", "blocked"])
@@ -345,7 +395,7 @@ def parser():
 def main(argv=None):
     args = parser().parse_args(argv)
     try:
-        args.fn(Context(), args)
+        args.fn(Context(activate=args.env_activate), args)
     except Refused as e:
         print(f"拒绝：{e}", file=sys.stderr)
         return 1

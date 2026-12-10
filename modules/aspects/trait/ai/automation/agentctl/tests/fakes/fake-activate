@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+# 假的激活程序，按 launch.activation 的约定回答。$FAKE_ACTIVATE：bound | unbound | broken。
+import os, sys
+mode = os.environ.get("FAKE_ACTIVATE", "unbound")
+argv = sys.argv[1:]
+check = argv[:1] == ["--check"]
+if mode == "unbound":
+    sys.exit(3)
+if mode == "broken":
+    sys.stderr.write("error: 环境求值失败\n"); sys.exit(1)
+if check:
+    sys.exit(0)
+directory, command = argv[0], argv[argv.index("--") + 1:]
+os.execvpe(command[0], command, {**os.environ, "INFRA_AGENT_TEST_ENV": directory})

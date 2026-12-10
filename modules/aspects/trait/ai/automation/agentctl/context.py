@@ -10,7 +10,7 @@ class Refused(Exception):
 
 
 class Context:
-    def __init__(self, environ=None, cwd=None):
+    def __init__(self, environ=None, cwd=None, activate=None):
         env = self.environ = dict(os.environ if environ is None else environ)
         self.cwd = Path(cwd or os.getcwd()).resolve()
         self.host = env.get("INFRA_AGENT_HOST") or socket.gethostname()
@@ -22,6 +22,8 @@ class Context:
         self.job = env.get("INFRA_AGENT_JOB")
         self.root = env.get("INFRA_AGENT_ROOT")
         self.in_rex = bool(env.get("REX_BLOCK"))
+        # 激活开发环境的程序，由调用者作为参数传入；None 表示本机没有 Env。约定见 launch.activation。
+        self.activate = activate
 
     @property
     def catalog(self):

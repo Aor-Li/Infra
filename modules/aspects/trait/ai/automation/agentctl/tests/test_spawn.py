@@ -1,8 +1,4 @@
-from .support import Case
-
-
-def option(argv, name):
-    return [argv[i + 1] for i, a in enumerate(argv) if a == name]
+from .support import Case, option
 
 
 class Spawn(Case):
@@ -58,6 +54,7 @@ class Spawn(Case):
     def test_spawn_is_refused_for_a_role_the_caller_may_not_delegate(self):
         err = self.refused("spawn", "--role", "orchestrator", "x", run="r1")
         self.assertIn("reviewer", err)
+        self.assertIn("implementer", err)
         self.assertEqual(self.rex_calls(), [])
 
     def test_a_delegated_run_cannot_spawn(self):
