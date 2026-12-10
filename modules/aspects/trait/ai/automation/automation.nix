@@ -1,0 +1,187 @@
+# 关掉它你会失去：受管 Run——`infra agent` 背后的程序 agentctl、Playbook 与运行协议。
+#
+# 状态：设计已确认，尚未实现。本文件目前只有注释，不声明任何 aspect。为什么这样设计、否掉了哪些方案见
+# docs/adr/0003-managed-agent-execution.md。标着「暂存」的小节属于还没建立的目录，建立时搬过去。
+#
+# ── 术语 ──────────────────────────────────────────────────────────────────────────────────────
+#
+# Role            与 harness 无关的职责定义，见 trait/ai/ai.nix。
+# Run             一次 harness 执行，有编号、状态和自己的 Rex pane。
+# Main Run        由 `infra agent run` 启动的 Run，每个 Job 一个，是用户对话的对象。它是位置，不是角色：
+#                 默认 Role 是 orchestrator，也可以是别的。
+# Delegated Run   由 `infra agent spawn` 启动的 Run，不能再委派。
+# Job             一次 `infra agent run` 建立的身份，对应一段 Main Run 的对话。不对应专用的 Rex session。
+# Root            启动 Job 时所在的目录，记录放在 <Root>/.infra-agent/。Root 之间不允许嵌套。
+# Playbook        一类任务的标准做法：`infra` 插件里由人触发的 skill，写成 /infra:<名字>。
+# Task            在 Job 里调用一次 Playbook 产生的具体目标。一个 Root 同时只有一个进行中的 Task。
+#                 写给 agent 的文字里写成「Job 的当前 Task」。
+# Workdir         一个 Run 启动所在的目录，可以是 Root 下任意目录。
+# 占用登记        记在 <Root>/.infra-agent/ 的登记：哪个 Run 正以读或写的方式使用这个 Root。只决定新的
+#                 Delegated Run 能否启动，不限制任何进程读写文件。
+#
+# 位置类术语一律用英文。避免使用：Session（只指 Rex session 和 harness 自己的会话）、总控、coordinator、
+# worker、租约、Target、AgentEnv、Workflow（与 Claude Code 内置工具重名）。
+#
+# ── 委派 ──────────────────────────────────────────────────────────────────────────────────────
+#
+# 委派深度恒为 1：委派权来自 Role 的 `delegates` 字段，Delegated Run 调用 spawn 被拒绝。
+# harness 内置的子 agent 和内置 Workflow 工具默认对所有 Role 可用，短任务不必外部化。
+# 调用者是谁，由程序在启动 Run 时写入的 Run 编号判断。
+#
+# 三个计数护栏，默认值放本 aspect 的 settings：
+#   一个 Job 同时存活的 Delegated Run   6
+#   一个 Run 的轮次                      5
+#   一个 Task 的累计委派次数            30
+# 触发时 spawn / send 拒绝，要求先向用户说明并取得同意；同意后带 --over-limit 重试，记入 journal。
+# 程序无法验证同意。订阅账号下无法按金额设上限（--max-budget-usd 只对非交互模式有效）。
+#
+# ── Playbook 与 Task ──────────────────────────────────────────────────────────────────────────
+#
+# Playbook 放 playbook/<名字>/，打成名为 `infra` 的插件，只叠加给有委派权的 Main Run。它不是程序执行的
+# 固定流程：正文告诉模型这类任务怎么做，第一步是 `infra agent begin <名字>`。名字只是标签，程序存进
+# manifest 用于显示，不校验、不据此改变行为。首版只有 /infra:feature；候选 fix、study；持续职责
+# /infra:watch 需要可靠的事件唤醒，属后续切片。
+#
+# 上游 skill 原文不动。定制分四级，能用前面的就不用后面的：
+#   配置 → 在 Role 或 Playbook 里外加说明 → 另起名字的包装 skill → nix 补丁
+# 个人的 tracker 说明在 Infra 维护一份，Job 启动时注入并指向 Job 记录目录；记下所参照上游模板的哈希。
+#
+# ── 互斥与工作区 ──────────────────────────────────────────────────────────────────────────────
+#
+# 互斥的单位是 Root。一个 Root 同时要么若干读的 Run，要么只有一个写的 Run；占用登记放
+# <Root>/.infra-agent/ 这一层，该 Root 下所有 Job 共用。running、blocked、interrupted 持有，其余释放。
+# 并行开发用各自的 worktree，每个是一个 Root；程序不创建 worktree。
+#
+# Main Run 自己的写入不受占用登记约束：有委派在运行时它不该写，靠运行协议。Task 锁是防止两个 Main Run
+# 同时推进任务的唯一拦截点。
+#
+# 范围写在票据里，实际改动以程序的记录为准：写的 Run 启动和回报时，程序记录 Root 下各仓的 HEAD
+# （Root 所在仓加登记过的 submodule）并对比，得出改了哪些仓、有无未提交改动；Delegated Run 的回报只是
+# 补充。没有登记为 submodule 的手工 clone，程序发现不了。
+#
+# 委派写之前检查工作区：Root 下任一仓有已跟踪文件的未提交修改或暂存内容就拒绝；submodule 指针变化不算；
+# 未跟踪文件只列出。委派读不拒绝，只记录，该次审阅标为「针对未提交状态」。
+# 审阅过期：审阅开始之后该 Root 又有写的 Run 运行过，即标为过期；同时记各仓的 SHA。
+#
+# Delegated Run 在当前分支直接提交。推送、建 MR、提交根仓的子仓指针遵循项目自己的规则，且需要用户明确要求。
+#
+# ── 状态、回报与轮次 ──────────────────────────────────────────────────────────────────────────
+#
+#   running ──report──→ done / failed / blocked
+#      │ 进程消失而无回报 → exited          Rex 重启后接回 → interrupted
+#   任一非 running 状态 ──close──→ closed
+#
+# running 可以带 attention 标记（停在权限确认框上、额度耗尽）。
+# 完成以 Delegated Run 主动 `infra agent report` 为准；进程退出而没有回报记为 exited，不算完成。
+# 记录是唯一真相，通知只是提示：Main Run 每次启动、恢复、收到通知之后先 show 对账。
+# wait 默认放后台，靠 harness 的后台命令完成通知回收；harness 不支持时前台阻塞。wait 用轮询。
+#
+# done、failed、blocked、interrupted 接受 send；running、exited、closed 不接受。对 done / failed 的 send
+# 是新的一轮：重新取占用登记、重新做干净检查和 HEAD 记录，轮次加一，必须再次 report。
+# 运行协议的默认做法：同一票据的返工发回原 Run；新票据开新 Run；原 Run 已退出或上下文不可靠时开新的。
+#
+# ── 记录 ──────────────────────────────────────────────────────────────────────────────────────
+#
+# 项目规范放在项目仓内，由 harness 自动加载；个人的开发方法（Role、Playbook、运行协议）在 Infra，启动时
+# 注入，只能对项目规范加严或补充。
+#
+#   <Root>/.infra-agent/            占用登记、Task 锁（所有 Job 共用）；经 .git/info/exclude 忽略
+#   <Root>/.infra-agent/<job>/      spec.md、issues/NN-*.md、map.md、evidence/  沿用上游 skill 的布局，模型维护
+#   <Root>/.infra-agent/<job>/state/  manifest.json、journal.jsonl、runs/<run>/  只由程序写
+#   ~/.local/state/infra/agent/     本机的 Job 登记、Root 索引、GC root
+#
+# run 不往 Root 写任何东西，只在本机状态目录登记 Job。第一次 begin 或 spawn 时才在 Root 下建目录、写
+# info/exclude、做嵌套检查（向上找祖先的 .infra-agent/；反方向用本机索引的 Root 列表做前缀比较）。
+# run 启动时另做一次只读的嵌套检查，处在别的 Root 之内只提示不拒绝。
+#
+# Job 归属于启动它的主机（manifest 记主机名）。其它机器上 list / show 可用，resume / spawn / send / stop /
+# close / attach 拒绝并指出归属主机；它们遵守占用登记和 Task 锁，但不判断过期、不自动回收。
+#
+# Job 存活期间为它用到的 store 产物持有 GC root，stop 时删除。resume 一律用当前 generation 重新渲染 Role 和
+# 插件；manifest 里的旧路径只供排查。已经在运行的 Run 继续用启动时的版本。
+# 凭据只保存引用，不写进 store、记录或日志。
+#
+# ── 权限 ──────────────────────────────────────────────────────────────────────────────────────
+#
+# Role 的 `approval` 取 auto（默认，沿用用户日常的自动审查）或 ask。框架不提供全部放行，容器账号也不例外。
+# 权限确认只能由用户回答：Main Run 不得代答，也不得用 send 往确认框发按键。
+# 被自动审查拒绝而无法继续时，按 blocked 回报并写明被拒绝的操作，不得换写法绕过（写进运行协议）。
+# Run 停在确认框上时，wait 以 attention 返回并指出 pane；检测靠 Role 叠加的 hook 把状态写进 Run 记录，
+# hook 不可用则退回靠 wait 超时。额度耗尽同理（Claude 的 StopFailure hook）。
+#
+# 「只读」的定义：不修改 Root 下除 Job 记录目录以外的任何内容。
+#   Claude  --disallowedTools 去掉编辑类工具，加自动审查。弱限制。
+#   Codex   沙箱限制写入范围，只放开记录目录。强限制，参数组合待实测。
+# report 的正文从标准输入读取，由程序写成证据文件，所以只读的 Role 不需要写文件的工具。
+#
+# ── Rex 布局与恢复 ────────────────────────────────────────────────────────────────────────────
+#
+# Main Run 在用户敲命令的当前 pane 里运行，不新建 session、不改名。spawn 默认在同一 session 新开标签页
+# （名字「Role·票据或简短说明」，不抢焦点，进程退出后保留），--split 改为在 Main Run 旁边分屏；Run 记录
+# 保存 block 编号。不在 Rex 里时 run 可用，spawn 失败并说明。用户手动关掉标签页 → exited。关掉 Main Run 的
+# pane 不影响 Delegated Run。
+#
+# 恢复统一由 `infra agent resume <run 编号>` 负责，Main Run 和 Delegated Run 都经它接回。程序向 Rex 上报
+# 这条命令，身份全在参数里（Rex 恢复时不带原来的环境变量）；受管 Run 里 harness 自己的恢复上报要被压住，
+# 否则同一个 Run 会被启动两份。启动时用 `claude --session-id <uuid>` 预定会话编号并记进 manifest，
+# 恢复用 `--resume <uuid>`。
+# 接回后：Main Run 先 show 对账；Delegated Run 记为 interrupted，保留占用登记，由 Main Run 决定继续或
+# close。Rex 没能接回的记为 exited。在 Root 下不带编号执行 resume，接回该 Root 下没有存活 Main Run 的 Job。
+#
+# ── 实现形态 ──────────────────────────────────────────────────────────────────────────────────
+#
+# agentctl/ 是标准库 Python 的多模块包（记录、占用登记、状态转移、Rex 调用、启动），不放 PATH，经 store
+# 路径由 `infra` 调用；本 aspect 经 aor.control.automation 公开程序路径。
+# 程序不认识任何 harness，也不认识 devenv：按「harness + Role + 账号」查 catalog.json 拼命令，激活开发
+# 环境的方式作为参数传入（见 trait/env/runtime/devenv.nix）。
+# 状态是普通 JSON 文件加只追加的 journal.jsonl，写入用临时文件加改名；不用 SQLite，不设常驻进程，每个动作
+# 是一个短命进程。占用登记是文件内容，flock 只用于修改文件的瞬间。与 Rex 的交互全部经 `rex` 命令行。
+#
+# ── 暂存：cli/agent 的动作（建 trait/cli/agent/ 时搬过去）──────────────────────────────────────
+#
+#   用户            run  resume  list  show  attach  stop  unlock
+#   Main Run        begin  finish  spawn  wait  send  close      （用户本人也可调用 wait、send、close）
+#   Delegated Run   report
+#
+# run       默认以 orchestrator 启动；--role 指定其它 Role；--bare 不带 Role、不注入任何自动化指令。
+#           --delegates 调整委派权（带 Role 只能收窄；--bare 默认无、可按次打开）。--account 选账号。
+# stop      有 running / blocked / interrupted 的 Delegated Run 时默认拒绝并列出，--force 才终止（记为
+#           exited）；然后关 pane、释放占用登记和 Task 锁、删 GC root。记录保留，Main Run 的对话不被杀掉。
+# finish    --abandon 表示放弃；还有持有占用登记的 Delegated Run 时拒绝。
+# unlock    强制清除当前 Root 的占用登记和 Task 锁，先打印并要求确认；受管 Run 内调用被拒绝；是唯一可以在
+#           非归属主机改动登记的动作。
+# report    Run 不处于 running 时拒绝。
+# close     对 running 的 Run 需要 --force。
+# cli/agent 读 aor.control.automation 和 aor.control.env 并把它们接起来；本机没有 env 时直接启动，在记录里
+# 注明未激活。Run 启动时显式激活 Workdir 上已有的 Project 绑定，不重新绑定；有绑定而激活失败则 spawn 失败。
+#
+# ── 暂存：实现分片与验收（各片完成后删掉对应的行）──────────────────────────────────────────────
+#
+#   0 前置实测   不写代码，实测第 1 片依赖的 Claude 行为：--settings 与用户级 settings 的列表项合并还是
+#                覆盖；--plugin-dir 叠加的插件里 /infra:feature 能否调用；后台命令完成通知在叠加下是否
+#                正常；--session-id 预定后 --resume 与叠加参数一起是否正常；有无文件系统级只读限制
+#   1 只读贯通   只支持 Claude 和默认账号；orchestrator、reviewer；/infra:feature；动作 run begin spawn
+#                wait report show list close finish stop unlock resume（resume 仅手动接回 Main Run）；
+#                Task 锁和读的占用登记；不激活开发环境
+#   2 写路径     implementer、写的占用登记、干净检查、HEAD 对比、审阅过期、send 与轮次、护栏、开发环境激活
+#   3 恢复       Rex 自动恢复、interrupted、attention 的两个 hook、GC root、attach
+#   4 账号       具名账号、--account、容器账号（与片 2 互不依赖，可对调）
+#   5 Codex      第二种 harness、只读沙箱、Codex 多账号
+#   之后         /infra:watch、fix、study
+#
+# 验收分三层，越往后越贵、跑得越少：
+#   1. 标准库 unittest，放 agentctl/tests/，用假的 harness 条目和放在 PATH 最前面的假 rex 脚本；同时挂成
+#      flake 的 checks.<system>.agentctl 单独构建。
+#   2. 构建 home 的 activationPackage 但不激活，用产物里的 `infra agent` 在临时 git 仓里跑；Rex 是真的，
+#      harness 仍是假的。
+#   3. 真的 Claude 加临时 Root，不碰真实项目。每批开跑前先列出要跑的项目和大约起几个会话，用户同意后才跑。
+# switch 只由用户执行。
+#
+# 第 1 片的验收场景（临时仓里预置一处有问题的改动）：
+#   1. `infra agent run` 进入 orchestrator 对话。
+#   2. 用户输入 /infra:feature，它执行 begin，再 spawn 一个 reviewer。
+#   3. reviewer 出现在新标签页，审完后 report。
+#   4. Main Run 收到后台通知，show 对账，把审阅结论告诉用户。
+#   5. 关掉 Main Run 的 pane，用 `infra agent resume` 接回，show 的内容与关闭前一致。
+#   6. finish、stop 之后占用登记和 Task 锁都已释放，记录仍在。
+{ }

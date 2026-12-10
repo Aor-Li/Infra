@@ -5,6 +5,9 @@
 # aor.control.env 公开（术语见 trait/cli/cli.nix）。绑定是让 Env 成立的动作，所以实现留在这里；
 # 外壳的目录布局是这个文件的内部细节，不对外承诺。
 #
+# 待实现：aor.control.env 再加一个字段——「在指定目录激活已有绑定后执行命令」的程序，目录没有绑定时以
+# 约定的退出码说明。它给受管 Run 用（见 trait/ai/automation/automation.nix），不重新绑定。
+#
 # devenv 需要磁盘上有一个放着 devenv.yaml + devenv.nix 的目录。这两个文件不进仓库，由这里按
 # env.projects 生成：yaml 把 Infra 声明为 input、让 nixpkgs 跟随 Project 指定的那个 flake input，
 # nix 只有一行，导入 devenvModules.<name>。每个 Project 生成两份，区别只在 Infra 从哪读：
