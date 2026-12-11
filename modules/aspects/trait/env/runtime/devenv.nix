@@ -19,6 +19,8 @@
 #
 # 两份都放在 ~/.local/share/infra-env/<fixed|live>/<name>/ 下，绑定记录的是这个稳定路径，
 # 所以 fixed 会随每次 switch 前进。
+# 这个位置早于「Infra 自己的用户级数据统一放 ~/.infra/<领域>/」的约定（2026-12-11），还没有搬：搬的话
+# 每个已绑定的代码仓都要重新绑定，等用户决定。
 { config, inputs, ... }:
 let
   inherit (config.env) projects;

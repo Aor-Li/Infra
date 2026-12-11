@@ -219,10 +219,13 @@
 #                为了用 Codex 的多账号验收，提前接入了 Codex 的启动说明（Role、只读沙箱、会话编号回报、
 #                attention）。第 3 层没验到的两项：Codex 的只读沙箱拦下一次真实写入（reviewer 按 Role 说明
 #                自己拒绝了，没走到沙箱；同一组参数用 `codex sandbox` 探测过）、Codex 上的确认框标记
-#                （没出现过确认框，hook 只用样例输入调用过）
+#                （没出现过确认框，hook 只用样例输入调用过）。验收后才补的一处也没经过真实的 Run：
+#                容器账号的启动器退出时清掉容器里的进程（../account/cc-claude.nix，清理逻辑单独验过）
 #   5 Codex      剩余部分：Playbook 在 Codex 上的形态（Codex 当 Main Run 时没有 /infra:<名字>）、
 #                Codex 作为 Main Run 的整套验收
 #   之后         /infra:watch、fix、study
+#   收尾         各机器都 switch 过之后删掉下面的一次性搬迁 agentStateMove；容器的 container.sh 若肯多透传
+#                INFRA_AGENT_JOB / RUN / ROOT，cc-claude 的启动器就不必照抄它的命令
 #
 # 验收分三层，越往后越贵、跑得越少：
 #   1. 标准库 unittest，放 agentctl/tests/，用假的 harness 条目和放在 PATH 最前面的假 rex 脚本；同时挂成
