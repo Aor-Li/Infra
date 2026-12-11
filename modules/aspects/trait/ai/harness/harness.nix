@@ -31,8 +31,13 @@
 { den, ... }:
 {
   den.aspects.ai.harness.homeManager =
-    { lib, ... }:
+    { config, lib, ... }:
     {
+      options.aor.agent.stateDir = lib.mkOption {
+        default = "${config.home.homeDirectory}/.infra/agent";
+        description = "受管 Run 在本机的用户级目录：Job 登记、账号目录、GC root，以及 harness 的 hook 要用的固定路径。Infra 自己的用户级数据都放在 ~/.infra/<领域>/ 下。";
+        type = lib.types.str;
+      };
       options.aor.agent.launch = lib.mkOption {
         default = { };
         description = "各 harness 的启动说明，按 harness 名字索引；格式见 trait/ai/harness/harness.nix。";

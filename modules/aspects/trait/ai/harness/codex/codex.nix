@@ -91,7 +91,7 @@
       # hook 以插件的形式常驻（下面的 managed-run），不是受管 Run 时立刻退出。hook 要先信任才会跑：信任记的是
       # 「定义所在的路径 + 命令」，所以命令用 home 下固定的路径，换代之后不用重新审；每个账号目录看到的插件路径
       # 不同，要各审一次（Codex 里 /hooks）。
-      runHookPath = "${config.xdg.dataHome}/infra/agent/codex-run-hook";
+      runHookPath = "${config.aor.agent.stateDir}/codex-run-hook";
       runHook = pkgs.writeShellApplication {
         name = "codex-managed-run-hook";
         runtimeInputs = [ pkgs.jq ];

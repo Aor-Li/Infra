@@ -94,7 +94,7 @@
 #   <Root>/.infra-agent/<job>/      spec.md、issues/NN-*.md、map.md、evidence/  沿用上游 skill 的布局，模型维护
 #   <Root>/.infra-agent/<job>/state/  manifest.json、journal.jsonl  只由程序写
 #   <Root>/.infra-agent/<job>/state/runs/<run>/  该 Run 的状态与回报（程序写），以及它自己的笔记和证据
-#   ~/.local/state/infra/agent/     本机的 Job 登记、Root 索引、GC root
+#   ~/.infra/agent/                 本机的 Job 登记、Root 索引、账号目录、GC root（aor.agent.stateDir）
 #
 # run 不往 Root 写任何东西，只在本机状态目录登记 Job。第一次 begin 或 spawn 时才在 Root 下建目录、写
 # info/exclude、做嵌套检查（向上找祖先的 .infra-agent/；反方向用本机索引的 Root 列表做前缀比较）。
@@ -384,6 +384,7 @@
         name = "agentctl";
         text = ''
           export INFRA_AGENT_CATALOG="''${INFRA_AGENT_CATALOG:-${catalog}}"
+          export INFRA_AGENT_STATE="''${INFRA_AGENT_STATE:-${config.aor.agent.stateDir}}"
           exec ${run} "$@"
         '';
       };
@@ -422,6 +423,30 @@
               message = "账号 ${name}：harness ${a.harness} 没有启动说明，或者不支持这个账号的形态（见 trait/ai/harness/harness.nix 的 account）。";
             }
           ) config.aor.agent.accounts;
+        }
+        # 一次性搬迁（2026-12-11 起）：本机状态目录从 ~/.local/state/infra/agent 搬到 aor.agent.stateDir。
+        # 排在 linkGeneration 之前，新目录还没被 home.file 建出来；逐项搬，已经搬过的不再动，所以可以重复执行。
+        # 有 active 的 Job 时不搬（它的进程还握着旧路径），只提示。GC root 不搬：没有 active 的 Job 就没有 root。
+        # 各机器都 switch 过之后删掉这一段。
+        {
+          home.activation.agentStateMove = lib.hm.dag.entryBetween [ "linkGeneration" ] [ "writeBoundary" ] ''
+            old="$HOME/.local/state/infra/agent"
+            new=${lib.escapeShellArg config.aor.agent.stateDir}
+            if [ -d "$old" ] && [ "$old" != "$new" ]; then
+              if grep -qs '"status": *"active"' "$old"/jobs/*.json; then
+                warnEcho "受管 Run：还有 active 的 Job，状态目录没有搬到 $new。用 infra agent stop 结束它们后再 switch 一次。"
+              else
+                run mkdir -p "$new"
+                for item in jobs accounts; do
+                  if [ -e "$old/$item" ] && [ ! -e "$new/$item" ]; then
+                    run mv "$old/$item" "$new/$item"
+                  fi
+                done
+                run rm -rf "$old/gcroots"
+                run rmdir --ignore-fail-on-non-empty "$old" "$HOME/.local/state/infra"
+              fi
+            fi
+          '';
         }
         # 让 Rex 在 server 重启后执行受管 Run 上报的恢复命令（见 agentctl/restore.py）。规则不带 flags：
         # 只信任这一条命令本身，编号之后不能再有别的参数。本机没有 Rex 时不需要。

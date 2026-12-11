@@ -14,9 +14,8 @@ class Context:
         env = self.environ = dict(os.environ if environ is None else environ)
         self.cwd = Path(cwd or os.getcwd()).resolve()
         self.host = env.get("INFRA_AGENT_HOST") or socket.gethostname()
-        self.state = Path(
-            env.get("INFRA_AGENT_STATE") or Path.home() / ".local/state/infra/agent"
-        )
+        # 正式安装时由 agentctl 的包装脚本给出（automation.nix 的 aor.agent.stateDir）；这里的缺省值与它一致。
+        self.state = Path(env.get("INFRA_AGENT_STATE") or Path.home() / ".infra/agent")
         # 调用者：程序在启动 Run 时写进环境的编号。没有就是用户本人。
         self.run = env.get("INFRA_AGENT_RUN")
         self.job = env.get("INFRA_AGENT_JOB")
