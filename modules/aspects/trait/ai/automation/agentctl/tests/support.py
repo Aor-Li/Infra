@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -59,7 +60,8 @@ class Case(unittest.TestCase):
         self.catalog.write_text(json.dumps(CATALOG))
         self.harness_log = self.tmp / "harness.jsonl"
 
-    def env(self, run=None, job=None, host="hostA", rex=True, root=None, state=None, extra=None):
+    def env(self, run=None, job=None, host="hostA", rex=True, root=None, state=None, extra=None,
+            block="block:main"):
         env = {
             "PATH": f"{HERE / 'fakes'}:{os.environ['PATH']}",
             "PYTHONPATH": str(PKG_PARENT),
@@ -74,27 +76,32 @@ class Case(unittest.TestCase):
         }
         env.update(extra or {})
         if rex:
-            env["REX_BLOCK"] = "block:main"
+            env["REX_BLOCK"] = block
         if run:
             env["INFRA_AGENT_RUN"] = run
             env["INFRA_AGENT_JOB"] = job or self.job
             env["INFRA_AGENT_ROOT"] = str(root or self.root)
         return env
 
-    def ctl(self, *args, cwd=None, stdin="", activate=None, **who):
+    def command(self, args, who, activate=None, via_infra=False):
         if activate:  # `infra` 在动作名之前传入的激活程序
             args = ("--env-activate", str(HERE / "fakes" / "fake-activate"), *args)
             who["extra"] = {**(who.get("extra") or {}), "FAKE_ACTIVATE": activate}
+        if via_infra:  # 经假的 `infra` 分发器：它留在原地当父进程
+            return [str(HERE / "fakes" / "infra"), "agent", *args]
+        return [sys.executable, "-m", "agentctl", *args]
+
+    def ctl(self, *args, cwd=None, stdin="", activate=None, via_infra=False, **who):
         return subprocess.run(
-            [sys.executable, "-m", "agentctl", *args],
+            self.command(args, who, activate, via_infra),
             cwd=cwd or self.root, env=self.env(**who), input=stdin,
             capture_output=True, text=True, timeout=30,
         )
 
-    def start(self, *args, cwd=None, **who):
-        """在后台启动一个动作，用于测试会阻塞的 wait。"""
+    def start(self, *args, cwd=None, activate=None, via_infra=False, **who):
+        """在后台启动一个动作，用于测试会阻塞的 wait 和还活着的 harness。"""
         p = subprocess.Popen(
-            [sys.executable, "-m", "agentctl", *args], cwd=cwd or self.root,
+            self.command(args, who, activate, via_infra), cwd=cwd or self.root,
             env=self.env(**who), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
         def reap():
@@ -147,6 +154,23 @@ class Case(unittest.TestCase):
         self.git("add", name, repo=repo)
         self.git("commit", "-q", "-m", name, repo=repo)
         return self.git("rev-parse", "HEAD", repo=repo)
+
+    def enter(self, run, block="block:b1", **kw):
+        """spawn 开出的标签页里发生的事：在那个 pane 里执行恢复命令。返回 harness 这次是怎样被启动的。
+        假的 harness 记下启动方式就退出，所以之后这个 Run 的进程是「已经不在」。"""
+        self.ok("resume", f"{self.job}/{run}", block=block, **kw)
+        return self.launches()[-1]
+
+    def enter_alive(self, run, block="block:b1", seconds="30", **kw):
+        """同 enter，但 harness 一直活着。"""
+        before = len(self.launches())
+        kw["extra"] = {**(kw.get("extra") or {}), "FAKE_HARNESS_SLEEP": seconds}
+        p = self.start("resume", f"{self.job}/{run}", block=block, **kw)
+        for _ in range(200):
+            if len(self.launches()) > before:
+                return p
+            time.sleep(0.05)
+        self.fail("harness 没有启动：" + p.communicate(timeout=5)[1])
 
     def dir_of(self, run):
         return self.root / ".infra-agent" / self.job / "state" / "runs" / run

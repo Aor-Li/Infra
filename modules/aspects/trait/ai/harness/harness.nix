@@ -11,6 +11,13 @@
 #   roles.<Role>.argv             带 Role 的启动命令，{prompt} 是初始输入的位置
 #   roles.<Role>.cwd              workdir：在 Workdir 启动；run_dir：在 Run 目录启动（只读 Role）
 #   roles.<Role>.access / delegates  原样来自 Role 的定义
+#
+# 反方向，harness 要替受管 Run 做一件事：在 Run 停下来等用户时调用 aor.agent.attention（由
+# trait/ai/automation 提供，null 表示本机没有受管 Run）。约定：
+#   <程序> permission   停在权限确认框上
+#   <程序> failure      因 API 错误停下（额度耗尽等）
+#   <程序> clear        又动起来了（用户回答了、工具执行完了、收到了新的输入）
+# 程序自己判断是不是 Delegated Run，不是就什么都不做；各 harness 用自己的 hook 机制接上。
 { den, ... }:
 {
   den.aspects.ai.harness.homeManager =
@@ -20,6 +27,11 @@
         default = { };
         description = "各 harness 的启动说明，按 harness 名字索引；格式见 trait/ai/harness/harness.nix。";
         type = lib.types.attrsOf (lib.types.attrsOf lib.types.anything);
+      };
+      options.aor.agent.attention = lib.mkOption {
+        default = null;
+        description = "Run 停下来等用户时由 harness 的 hook 调用的程序；约定见 trait/ai/harness/harness.nix。";
+        type = lib.types.nullOr lib.types.str;
       };
       options.aor.agent.playbooks = lib.mkOption {
         default = null;

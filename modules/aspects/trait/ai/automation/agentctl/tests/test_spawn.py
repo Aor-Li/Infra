@@ -7,7 +7,7 @@ class Spawn(Case):
         self.start_job()
         self.ok("begin", "feature", run="r1")
 
-    def test_spawn_opens_an_unfocused_tab_running_the_role_from_the_catalog(self):
+    def test_spawn_opens_an_unfocused_tab_that_runs_the_resume_command(self):
         out = self.ok("spawn", "--role", "reviewer", "审阅 open.txt 的改动", run="r1").stdout
 
         self.assertEqual(out.strip(), "r2")
@@ -19,18 +19,28 @@ class Spawn(Case):
         self.assertIn("--focus=false", head)
         self.assertIn("--keep-open", head)
         self.assertEqual(option(head, "-c"), [str(run_dir)])  # 只读 Role 以 Run 目录为启动目录
+        # 身份全在命令的参数里：Rex 重启后用同一条命令把它接回来
+        self.assertEqual(option(head, "--env"), [])
+        self.assertEqual(command, ["infra", "agent", "resume", f"{self.job}/r2"])
+
+    def test_the_tab_starts_the_role_from_the_catalog_with_the_ticket(self):
+        self.ok("spawn", "--role", "reviewer", "审阅 open.txt 的改动", run="r1")
+
+        launch = self.enter("r2")
+
+        run_dir = self.dir_of("r2")
+        argv = launch["argv"]
+        self.assertEqual(argv[0], "--session-id")
+        self.assertEqual(argv[2:5], ["--role", "reviewer", "--"])
+        self.assertIn("审阅 open.txt 的改动", argv[5])
+        self.assertIn(str(self.root), argv[5])
+        self.assertIn(str(run_dir), argv[5])
+        self.assertNotIn("--plugin-dir", argv)
+        self.assertEqual(launch["cwd"], str(run_dir))
         self.assertEqual(
-            sorted(option(head, "--env")),
-            [f"INFRA_AGENT_JOB={self.job}", f"INFRA_AGENT_ROOT={self.root}", "INFRA_AGENT_RUN=r2"],
+            {k: launch["env"][k] for k in ("INFRA_AGENT_JOB", "INFRA_AGENT_RUN", "INFRA_AGENT_ROOT")},
+            {"INFRA_AGENT_JOB": self.job, "INFRA_AGENT_RUN": "r2", "INFRA_AGENT_ROOT": str(self.root)},
         )
-        self.assertEqual(command[0], "fake-harness")
-        self.assertEqual(command[1], "--session-id")
-        self.assertEqual(command[3:6], ["--role", "reviewer", "--"])
-        prompt = command[6]
-        self.assertIn("审阅 open.txt 的改动", prompt)
-        self.assertIn(str(self.root), prompt)
-        self.assertIn(str(run_dir), prompt)
-        self.assertNotIn("--plugin-dir", command)
 
     def test_a_spawned_run_is_recorded_as_running_and_holds_a_read_occupancy(self):
         self.ok("spawn", "--role", "reviewer", "审阅", run="r1")

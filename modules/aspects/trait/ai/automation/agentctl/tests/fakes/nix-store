@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+# 假的 nix-store：只认 --add-root <链接> --realise <路径>，建出链接。$FAKE_NIX_STORE=fail 时失败。
+import os, sys
+a = sys.argv[1:]
+if os.environ.get("FAKE_NIX_STORE") == "fail":
+    sys.stderr.write("error: cannot connect to daemon\n"); sys.exit(1)
+assert a[0] == "--add-root" and a[2] == "--realise", a
+os.symlink(a[3], a[1])
+print(a[1])

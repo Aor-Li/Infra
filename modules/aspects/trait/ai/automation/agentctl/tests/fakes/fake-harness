@@ -6,6 +6,8 @@ with open(os.environ["FAKE_HARNESS_LOG"], "a") as f:
         "argv": sys.argv[1:],
         "cwd": os.getcwd(),
         "pid": os.getpid(),
+        "ppid": os.getppid(),
+        "token": "OSC7577_TOKEN" in os.environ,
         "env": {k: v for k, v in os.environ.items() if k.startswith("INFRA_AGENT_")},
     }) + "\n")
 if os.environ.get("FAKE_HARNESS_SLEEP"):

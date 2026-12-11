@@ -1,6 +1,7 @@
 """Delegated Run 的记录与占用登记。
 
   .infra-agent/<job>/state/runs/<run>/run.json   这个 Run 的状态。Run 目录也是只读 Run 唯一可写的地方
+  .infra-agent/<job>/state/runs/<run>/attention.json  running 的 Run 停下来等用户时由 harness 的 hook 写下
   .infra-agent/occupancy/<job>-<run>.json        占用登记，该 Root 下所有 Job 共用
 
 占用是否仍被持有以 run.json 里的状态为准，登记文件只是索引：只读的 Run 在沙箱里只能写自己的
@@ -10,7 +11,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import guards, launch, records, repos, rex, store
+from . import guards, jobs, launch, records, repos, restore, rex, store
 from .context import Refused
 
 HOLDING = {"running", "blocked", "interrupted"}
@@ -31,8 +32,56 @@ def save(job, record):
 
 def all_of(job):
     d = records.job_dir(job) / "state" / "runs"
-    found = [store.read(p / "run.json") for p in d.iterdir()] if d.exists() else []
+    # 只认带 run.json 的子目录：只读 Run 的沙箱会在 Run 目录的上一级留下占位文件（实测是 .mcp.json）。
+    found = [store.read(p) for p in d.glob("*/run.json")] if d.exists() else []
     return sorted((r for r in found if r), key=lambda r: int(r["run"][1:]))
+
+
+def alive(record):
+    """这个 Run 的 harness 进程还在不在。pane 还在不说明问题：Rex 重启后 pane 回来了，里面可能只是 shell。
+    标签页刚开出来、进程还没登记的那一小段时间里，只能看 pane。"""
+    if record.get("proc"):
+        return jobs.process_alive(record["proc"])
+    return rex.pane_state(record.get("block")) == "alive"
+
+
+ATTENTION = {
+    "permission": "停在权限确认框上，只能由用户到它的 pane 里回答",
+    "failure": "因 API 错误停下（可能是额度耗尽），需要用户到它的 pane 里处理",
+}
+
+
+def _attention_path(rdir):
+    return Path(rdir) / "attention.json"
+
+
+def set_attention(root, job_id, run, reason):
+    """由 harness 的 hook 调用（在 Run 自己的进程里，只写 Run 目录）。reason 为 None 表示清除。"""
+    path = _attention_path(records.agent_dir(root) / job_id / "state" / "runs" / run)
+    if reason is None:
+        path.unlink(missing_ok=True)
+    elif path.parent.is_dir():
+        store.write(path, {"reason": reason, "since": time.time()})
+
+
+def attention(job, record):
+    """running 的 Run 此刻是否在等用户。只对 running 有意义：回报之后它等的是 Main Run。"""
+    if record["status"] != "running":
+        return None
+    found = store.read(_attention_path(run_dir(job, record["run"])))
+    if not found:
+        return None
+    return {**found, "about": ATTENTION.get(found["reason"], found["reason"]),
+            "block": record.get("block")}
+
+
+def with_attention(job, records_of_job):
+    """只用于显示，不写回记录。"""
+    for record in records_of_job:
+        found = attention(job, record)
+        if found:
+            record["attention"] = found
+    return records_of_job
 
 
 def _occupancy_dir(root):
@@ -109,7 +158,7 @@ def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False):
     _, entry = launch.harness_entry(ctx.catalog, job["harness"])
     spec = launch.role_entry(entry, role)
     access = spec["access"]
-    devenv, wrap = launch.activation(ctx, workdir)
+    devenv, _ = launch.activation(ctx, workdir)  # 激活失败就不委派；前缀在 enter 里重新取
     records.ensure(ctx, job)
 
     with store.locked(records.agent_dir(root)):
@@ -131,30 +180,78 @@ def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False):
             "status": "running", "round": 1, "workdir": str(workdir), "session": session,
             "ticket": ticket, "started": first["started"], "devenv": devenv,
             "rounds": [first], "reports": [],
+            # 第一次进入 pane 时交给 harness 的初始输入；launched 之后再进入就是接回
+            "launched": False,
+            "prompt": (
+                f"你是 Job {job['job']} 的 Delegated Run {run}，Role 是 {role}。\n"
+                f"Root：{root}\nWorkdir：{workdir}\n本 Run 的目录：{rdir}\n"
+                + ("注意：工作区有未提交的修改，这次看到的是未提交状态，回报里请写明。\n"
+                   if first["dirty"] else "")
+                + f"\n{ticket}"
+            ),
         }
         save(job, record)
         _acquire(job, run, access)
 
-    prompt = (
-        f"你是 Job {job['job']} 的 Delegated Run {run}，Role 是 {role}。\n"
-        f"Root：{root}\nWorkdir：{workdir}\n本 Run 的目录：{rdir}\n"
-        + ("注意：工作区有未提交的修改，这次看到的是未提交状态，回报里请写明。\n" if first["dirty"] else "")
-        + f"\n{ticket}"
-    )
-    argv = wrap + launch.command(entry, role, session=session, prompt=prompt,
-                                 root=str(root), workdir=str(workdir), run_dir=str(rdir))
+    # 标签页里跑的就是恢复命令：第一次启动和 Rex 重启后的接回走同一个入口（enter），
+    # 启动命令在那一刻按当时的 generation 拼出来。
     cwd = rdir if spec["cwd"] == "run_dir" else workdir
     title = f"{role}·{label or ticket.splitlines()[0][:24]}"
-    record["window"], record["block"] = rex.new_window(
-        title, cwd=cwd, argv=argv, env={
-            "INFRA_AGENT_JOB": job["job"], "INFRA_AGENT_RUN": run,
-            "INFRA_AGENT_ROOT": str(root),
-        })
-    save(job, record)
+    window, block = rex.new_window(title, cwd=cwd, argv=[*restore.ENTRY, f"{job['job']}/{run}"])
+    with store.locked(records.agent_dir(root)):
+        record = load(job, run)  # 标签页里的进程可能已经登记了自己
+        record.setdefault("window", window)
+        record.setdefault("block", block)
+        save(job, record)
     records.journal(job, "run-spawned", run=run, role=role, access=access)
     if over:
         records.journal(job, "over-limit", run=run, action="spawn", guards=over)
     return record
+
+
+def enter(ctx, job, run):
+    """当前进程即将成为这个 Run 的 harness：第一次是启动，之后是接回（Rex 重启后自动执行，或用户手动）。
+    返回（记录，启动命令，启动目录）。
+
+    接回后的状态：回报过的（done / failed / blocked）不变，对话回来了就还能 send；没回报的记为
+    interrupted 并保留占用登记，由 Main Run 决定 send 继续还是 close。对账时已经被记成 exited 的
+    （Main Run 先于它被接回）同样改记 interrupted，占用登记重新取，取不到就拒绝。
+    """
+    root = Path(job["root"])
+    _, entry = launch.harness_entry(ctx.catalog, job["harness"])
+    with store.locked(records.agent_dir(root)):
+        record = load(job, run)
+        if record is None:
+            raise Refused(f"Job {job['job']} 里没有 Run {run}。")
+        if record["status"] == "closed":
+            raise Refused(f"Run {run} 已经 close，不能接回。需要继续时用 spawn 开一个新的 Run。")
+        first = not record.get("launched")
+        if not first and alive(record):
+            raise Refused(f"Run {run} 的进程还在运行（pane {record.get('block')}），不能启动第二份。")
+        spec = launch.role_entry(entry, record["role"])
+        record["devenv"], wrap = launch.activation(ctx, record["workdir"])
+        before = record["status"]
+        if not first and before in ("running", "exited", "interrupted"):
+            if before == "exited":
+                _require_free(root, record["access"])
+            record["status"] = "interrupted"
+        rdir = run_dir(job, run)
+        argv = wrap + launch.pin(ctx, record, launch.command(
+            entry, record["role"], session=record["session"], resume=not first,
+            prompt=record["prompt"] if first else None,
+            root=str(root), workdir=record["workdir"], run_dir=str(rdir)))
+        record["launched"] = True
+        record["proc"] = jobs.this_process(ctx)
+        if ctx.environ.get("REX_BLOCK"):
+            record["block"] = ctx.environ["REX_BLOCK"]
+            record["window"] = rex.window_of(record["block"]) or record.get("window")
+        save(job, record)
+        if before == "exited":
+            _acquire(job, run, record["access"])
+        set_attention(root, job["job"], run, None)
+        records.journal(job, "run-started" if first else "run-resumed", run=run,
+                        status=record["status"])
+    return record, argv, rdir if spec["cwd"] == "run_dir" else Path(record["workdir"])
 
 
 def send(ctx, job, run, message, over_limit=False):
@@ -173,7 +270,7 @@ def send(ctx, job, run, message, over_limit=False):
                 f"Run {run} 还在 running，不接受 send。等它回报；它停在权限确认框上时，"
                 "由用户到它的标签页里回答。"
             )
-        if before in ENDED or rex.pane_state(record.get("block")) != "alive":
+        if before in ENDED or not alive(record):
             raise Refused(
                 f"Run {run} 的进程已经不在（{before}），对话续不上。用 spawn 开一个新的 Run，"
                 "票据里写明上一轮的结论在哪个证据文件。"
@@ -189,6 +286,7 @@ def send(ctx, job, run, message, over_limit=False):
             record["round"] += 1
         record["status"] = "running"
         save(job, record)
+        set_attention(root, job["job"], run, None)
         if new_round:
             _acquire(job, run, record["access"])
 
@@ -237,6 +335,7 @@ def report(root, job_id, run, verdict, body):
     record["status"] = verdict
     record["reports"].append(entry)
     store.write(rdir / "run.json", record)
+    _attention_path(rdir).unlink(missing_ok=True)
     return record
 
 
@@ -252,8 +351,8 @@ def reconcile(ctx, job):
         seen = m.setdefault("journaled_reports", {})
         for record in all_of(job):
             run = record["run"]
-            if owner and record["status"] == "running" and record.get("block"):
-                if rex.pane_state(record["block"]) != "alive":
+            if owner and record["status"] == "running" and (record.get("block") or record.get("proc")):
+                if not alive(record):
                     record = load(job, run)  # 可能刚好在这一刻回报了
                     if record["status"] == "running":
                         record["status"] = "exited"
@@ -268,7 +367,8 @@ def reconcile(ctx, job):
 
 
 def wait(ctx, job, run_ids, timeout=None):
-    """阻塞到任一指定的 Run 离开 running，或超时。返回值只是提示，以 show 的记录为准。"""
+    """阻塞到任一指定的 Run 离开 running、或者停下来等用户（attention），或超时。
+    返回值只是提示，以 show 的记录为准。同一次 attention 只提示一次，再 wait 就继续等它的结果。"""
     known = {r["run"] for r in all_of(job)}
     missing = [r for r in run_ids if r not in known]
     if missing:
@@ -281,10 +381,17 @@ def wait(ctx, job, run_ids, timeout=None):
             {"run": r["run"], "status": r["status"]}
             for r in all_of(job) if r["run"] in run_ids and r["status"] != "running"
         ]
-        if changed:
-            return {"changed": changed, "timeout": False}
+        waiting = []
+        for r in all_of(job):
+            found = attention(job, r) if r["run"] in run_ids else None
+            if found and not found.get("told"):
+                waiting.append({"run": r["run"], **found})
+                path = _attention_path(run_dir(job, r["run"]))
+                store.write(path, {"reason": found["reason"], "since": found["since"], "told": True})
+        if changed or waiting:
+            return {"changed": changed, "attention": waiting, "timeout": False}
         if deadline is not None and time.monotonic() >= deadline:
-            return {"changed": [], "timeout": True}
+            return {"changed": [], "attention": [], "timeout": True}
         time.sleep(poll)
 
 

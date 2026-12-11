@@ -119,7 +119,7 @@
                 ${lib.concatMapStrings (a: ''
                   ${a.name})
                     shift
-                    exec ${lib.escapeShellArgs a.run} "$@"
+                    ${lib.optionalString (!a.stay) "exec "}${lib.escapeShellArgs a.run} "$@"
                     ;;
                 '') d.actions}
                   *)
@@ -203,6 +203,11 @@
                         run = lib.mkOption {
                           type = lib.types.listOf lib.types.str;
                           description = "要执行的命令行（可执行文件的 store 路径 + 固定参数）；用户给的参数接在后面。";
+                        };
+                        stay = lib.mkOption {
+                          type = lib.types.bool;
+                          default = false;
+                          description = "不把 `infra` 进程换成这条命令，而是留在原地当它的父进程。给需要让终端认出「这是 infra 启动的程序」的动作用（见 trait/cli/agent/agent.nix）。";
                         };
                         complete = lib.mkOption {
                           type = lib.types.listOf lib.types.str;

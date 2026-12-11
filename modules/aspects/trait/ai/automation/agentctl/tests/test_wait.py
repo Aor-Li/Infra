@@ -25,7 +25,16 @@ class Wait(Case):
 
         out, _ = waiting.communicate(timeout=5)
         self.assertEqual(waiting.returncode, 0)
-        self.assertEqual(json.loads(out), {"changed": [{"run": "r3", "status": "done"}], "timeout": False})
+        self.assertEqual(json.loads(out), {"changed": [{"run": "r3", "status": "done"}], "attention": [], "timeout": False})
+
+    def test_stray_files_beside_the_run_directories_are_ignored(self):
+        runs = self.root / ".infra-agent" / self.job / "state" / "runs"
+        (runs / ".mcp.json").write_text("")
+        (runs / "scratch").mkdir()
+
+        shown = json.loads(self.ok("show", "--json", run="r1").stdout)
+
+        self.assertEqual([r["run"] for r in shown["runs"]], ["r2", "r3"])
 
     def test_wait_reports_a_run_whose_process_vanished_as_exited(self):
         self.set_block("block:b1", "exited")
@@ -40,7 +49,7 @@ class Wait(Case):
     def test_wait_gives_up_after_the_timeout_without_changing_anything(self):
         out = self.json("wait", "r2", "--timeout", "0.2", run="r1")
 
-        self.assertEqual(out, {"changed": [], "timeout": True})
+        self.assertEqual(out, {"changed": [], "attention": [], "timeout": True})
         self.assertEqual(self.json("show", run="r1")["runs"][0]["status"], "running")
 
     def test_a_delegated_run_cannot_wait(self):

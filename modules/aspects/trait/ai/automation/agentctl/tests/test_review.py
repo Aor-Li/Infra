@@ -29,8 +29,7 @@ class Review(Case):
 
         self.assertTrue(self.verdict()["uncommitted"])
         self.assertIn("未提交状态", self.ok("show", "r2", run="r1").stdout)
-        prompt = self.rex_calls()[0][-1]
-        self.assertIn("未提交", prompt)
+        self.assertIn("未提交", self.enter("r2")["argv"][-1])
 
     def test_a_review_goes_stale_once_a_writing_run_has_run_on_the_root(self):
         self.review()

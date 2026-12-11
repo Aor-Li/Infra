@@ -7,7 +7,11 @@
 #   用户            run  resume  list  show  attach  stop  unlock
 #   Main Run        begin  finish  spawn  wait  send  close      （用户本人也可调用 wait、send、close）
 #   Delegated Run   report
-# 尚未实现：attach；resume 目前只能接回 Main Run。
+#
+# run 和 resume 标了 stay：`infra` 进程留在原地当 harness 的父进程。Rex server 重启后靠
+# `infra agent resume <编号>` 把 Run 接回来，而它只信任「上报者就是这条命令启动的程序」的记录——
+# `infra` 要是把自己 exec 成 agentctl 再 exec 成 harness，上报的进程就不再是 `infra`
+# （实测与约定见 trait/ai/automation/agentctl/restore.py）。
 #
 # 待实现：开发环境。agentctl 已经接受放在动作名之前的 `--env-activate <激活程序>`（约定见
 # trait/ai/automation/agentctl/launch.py 的 activation），这里还没有传：Env 一侧的激活程序尚未提供。
@@ -24,6 +28,7 @@
           name
         ];
       };
+      staying = name: about: action name about // { stay = true; };
     in
     {
       aor.cli.domains.agent = {
@@ -35,10 +40,11 @@
         else
           {
             actions = [
-              (action "run" "在当前终端启动一个 agent 会话；--role 指定角色，--bare 不带角色")
-              (action "resume" "把中断的会话接回来")
+              (staying "run" "在当前终端启动一个 agent 会话；--role 指定角色，--bare 不带角色")
+              (staying "resume" "把中断的会话或子 agent 接回来（终端重启后会自动执行）")
               (action "list" "列出会话")
               (action "show" "查看一个会话或其中某个 agent 的记录")
+              (action "attach" "把焦点切到某个 agent 所在的终端面板")
               (action "stop" "结束一个会话；--force 同时终止还在运行的子 agent")
               (action "unlock" "强制解除当前项目目录的占用和任务锁（只限用户本人）")
               (action "begin" "开始一项任务（/infra:<名字> 流程的第一步）")

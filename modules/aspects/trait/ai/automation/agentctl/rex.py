@@ -9,11 +9,11 @@ def _rex(*args, stdin=None):
     return subprocess.run(["rex", *args], capture_output=True, text=True, input=stdin)
 
 
-def new_window(label, *, cwd, env, argv):
-    """在当前 session 新开一个不抢焦点的标签页运行 argv，进程退出后保留。"""
-    envs = [x for k, v in sorted(env.items()) for x in ("--env", f"{k}={v}")]
+def new_window(label, *, cwd, argv):
+    """在当前 session 新开一个不抢焦点的标签页运行 argv，进程退出后保留。
+    不用 --env 传身份：Rex 把它和 pane 一起保存，重启后还在，而恢复命令的身份全在参数里。"""
     p = _rex("window", "new", label, "--focus=false", "--keep-open", "-c", str(cwd),
-             *envs, "--json", "--", *argv)
+             "--json", "--", *argv)
     if p.returncode != 0:
         raise Refused(f"Rex 没能开出标签页：{p.stderr.strip()}")
     made = json.loads(p.stdout)
@@ -39,3 +39,19 @@ def send(block, text):
     p = _rex("send", "--submit", "-b", block, stdin=text)
     if p.returncode != 0:
         raise Refused(f"Rex 没能把输入送进 {block}：{p.stderr.strip()}")
+
+
+def window_of(block):
+    """pane 所在的标签页。Rex 重启后 block 和 window 的编号不变；用户手动接回时可能换了 pane。"""
+    p = _rex("block", "inspect", block, "--json")
+    try:
+        return json.loads(p.stdout)["block"]["window_id"]
+    except (ValueError, KeyError):
+        return None
+
+
+def focus(block):
+    """把焦点移到这个 pane。完整的 block 编号同时用来定位它所在的 session。"""
+    p = _rex("focus", "-s", block, block)
+    if p.returncode != 0:
+        raise Refused(f"Rex 没能切到 {block}：{p.stderr.strip()}")

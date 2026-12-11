@@ -1,6 +1,6 @@
 # 关掉它你会失去：受管 Run——`infra agent` 背后的程序 agentctl、Playbook 与运行协议。
 #
-# 状态：第 1 片（只读贯通）、第 2 片（写路径）已实现，其余按文末的分片进行。为什么这样设计、否掉了哪些方案见
+# 状态：第 1 片（只读贯通）、第 2 片（写路径）、第 3 片（恢复）已实现，其余按文末的分片进行。为什么这样设计、否掉了哪些方案见
 # docs/adr/0003-managed-agent-execution.md。
 #
 # ── 术语 ──────────────────────────────────────────────────────────────────────────────────────
@@ -70,10 +70,12 @@
 # ── 状态、回报与轮次 ──────────────────────────────────────────────────────────────────────────
 #
 #   running ──report──→ done / failed / blocked
-#      │ 进程消失而无回报 → exited          Rex 重启后接回 → interrupted
+#      │ 进程消失而无回报 → exited          进程中断后被接回 → interrupted
 #   任一非 running 状态 ──close──→ closed
 #
-# running 可以带 attention 标记（停在权限确认框上、额度耗尽）。
+# 进程在不在，看程序启动它时记下的进程（pid 加启动时刻），不看 pane：Rex 重启后 pane 还在，里面可能只是
+# shell。running 可以带 attention 标记（停在权限确认框上、因 API 错误停下），它不是状态：标记写在 Run
+# 目录的 attention.json，Run 又动起来或回报之后清掉。
 # 完成以 Delegated Run 主动 `infra agent report` 为准；进程退出而没有回报记为 exited，不算完成。
 # 记录是唯一真相，通知只是提示：Main Run 每次启动、恢复、收到通知之后先 show 对账。
 # wait 默认放后台，靠 harness 的后台命令完成通知回收；harness 不支持时前台阻塞。wait 用轮询。
@@ -101,8 +103,10 @@
 # Job 归属于启动它的主机（manifest 记主机名）。其它机器上 list / show 可用，resume / spawn / send / stop /
 # close / attach 拒绝并指出归属主机；它们遵守占用登记和 Task 锁，但不判断过期、不自动回收。
 #
-# Job 存活期间为它用到的 store 产物持有 GC root，stop 时删除。resume 一律用当前 generation 重新渲染 Role 和
-# 插件；manifest 里的旧路径只供排查。已经在运行的 Run 继续用启动时的版本。
+# Job 存活期间为它用到的 store 产物持有 GC root，stop 时删除：root 的是 harness 表，Role 的设置、提示词、
+# 插件和 hook 程序都在它的闭包里；每次启动或接回 Run 时把当时的那张表加进去。启动和 resume 一律用当前
+# generation 重新渲染 Role 和插件（harness 表不随环境传给 Run）；Job 登记里的旧路径只供排查。已经在
+# 运行的 Run 继续用启动时的版本。
 # 凭据只保存引用，不写进 store、记录或日志。
 #
 # ── 权限 ──────────────────────────────────────────────────────────────────────────────────────
@@ -110,8 +114,9 @@
 # Role 的 `approval` 取 auto（默认，沿用用户日常的自动审查）或 ask。框架不提供全部放行，容器账号也不例外。
 # 权限确认只能由用户回答：Main Run 不得代答，也不得用 send 往确认框发按键。
 # 被自动审查拒绝而无法继续时，按 blocked 回报并写明被拒绝的操作，不得换写法绕过（写进运行协议）。
-# Run 停在确认框上时，wait 以 attention 返回并指出 pane；检测靠 Role 叠加的 hook 把状态写进 Run 记录，
-# hook 不可用则退回靠 wait 超时。额度耗尽同理（Claude 的 StopFailure hook）。
+# Run 停在确认框上时，wait 以 attention 返回并指出 pane（同一次只提示一次，再 wait 就接着等结果），show
+# 一直显示到它又动起来；检测靠 Role 叠加的 hook 调用 aor.agent.attention（约定见 ../harness/harness.nix），
+# hook 不可用则退回靠 wait 超时。因 API 错误停下（额度耗尽等）同理。
 #
 # 「只读」的定义：除了本 Run 的目录 <Root>/.infra-agent/<job>/state/runs/<run>/ 之外，不修改 Root 下的任何
 # 内容。Run 目录是这个 Run 的可写目录：过程笔记、证据、进度都写在这里，Main Run 经 wait / show 读取。
@@ -141,12 +146,18 @@
 # 保存 block 编号。不在 Rex 里时 run 可用，spawn 失败并说明。用户手动关掉标签页 → exited。关掉 Main Run 的
 # pane 不影响 Delegated Run。
 #
-# 恢复统一由 `infra agent resume <run 编号>` 负责，Main Run 和 Delegated Run 都经它接回。程序向 Rex 上报
-# 这条命令，身份全在参数里（Rex 恢复时不带原来的环境变量）；受管 Run 里 harness 自己的恢复上报要被压住，
-# 否则同一个 Run 会被启动两份。启动时用 `claude --session-id <uuid>` 预定会话编号并记进 manifest，
-# 恢复用 `--resume <uuid>`。
-# 接回后：Main Run 先 show 对账；Delegated Run 记为 interrupted，保留占用登记，由 Main Run 决定继续或
-# close。Rex 没能接回的记为 exited。在 Root 下不带编号执行 resume，接回该 Root 下没有存活 Main Run 的 Job。
+# 恢复统一由 `infra agent resume <编号>` 负责（Job 编号接回 Main Run，`<job>/<run>` 接回 Delegated Run）。
+# spawn 开出的标签页里跑的就是这条命令：第一次进入是启动，之后再进入是接回，启动命令都在那一刻拼出来。
+# 程序向 Rex 上报这条命令，身份全在参数里（Rex 恢复时不带原来的环境变量）；Rex 怎样才肯执行它、harness
+# 自己的恢复上报为什么不会让同一个 Run 启动两份，见 agentctl/restore.py。启动时预定会话编号并记进记录
+# （`claude --session-id <uuid>`），恢复用 `--resume <uuid>`。
+# 接回后：Main Run 先 show 对账。Delegated Run 回报过的状态不变；没回报的记为 interrupted 并保留占用
+# 登记，由 Main Run 决定 send 让它继续还是 close。Rex 没能接回的，对账时记为 exited；之后才被接回（或
+# 用户手动 resume）时改记 interrupted，占用登记重新取，取不到就拒绝。
+# 在 Root 下不带编号执行 resume，接回该 Root 下没有存活 Main Run 的 Job。
+# Rex 恢复程序要三个条件，缺一个 pane 里就只剩 shell：下面的信任规则（写进 Rex 的 init.lua，改动后要
+# `rex config reload` 或重启 server）；`infra` 在登录 shell 的 PATH 上；登录 shell 的启动文件不把自己换成
+# 别的 shell（见 trait/dev/shell/shell.nix 的 execFish）。Rex 对同一条保存的记录只试一次。
 #
 # ── 实现形态 ──────────────────────────────────────────────────────────────────────────────────
 #
@@ -162,6 +173,8 @@
 #
 # ── 各动作的规则（入口与调用者分组见 trait/cli/agent/agent.nix）────────────────────────────────
 #
+# resume    只能由用户（或 Rex）执行；进程还活着时拒绝，不启动第二份。接回 Delegated Run 要在 Rex 的 pane 里。
+# attach    把焦点切到 Run 的 pane：Job 编号是 Main Run，`<run>` 是 Delegated Run。
 # run       默认以 orchestrator 启动；--role 指定其它 Role；--bare 不带 Role、不注入任何自动化指令。
 #           待实现：--delegates 调整委派权（带 Role 只能收窄；--bare 默认无、可按次打开）、--account。
 # stop      有 running / blocked / interrupted 的 Delegated Run 时默认拒绝并列出，--force 才终止（记为
@@ -181,7 +194,9 @@
 #                Task 锁和读的占用登记；不激活开发环境
 #   2 写路径     三层验收已通过（2026-12-10）。implementer、写的占用登记、干净检查、HEAD 对比、
 #                审阅过期、send 与轮次、护栏；开发环境激活只做了程序一侧，等 Env 提供激活程序后接通
-#   3 恢复       Rex 自动恢复、interrupted、attention 的两个 hook、GC root、attach
+#   3 恢复       三层验收已通过（2026-12-11，第 2、3 层用单独起的 Rex server 真重启过）。Rex 自动恢复、
+#                interrupted、attention 的两个 hook、GC root、attach；接回时用第一次启动时的那个可执行文件。
+#                StopFailure 这一路只直接调用过 hook 程序，没有等到真的 API 错误
 #   4 账号       具名账号、--account、容器账号（与片 2 互不依赖，可对调）
 #   5 Codex      第二种 harness、只读沙箱、Codex 多账号
 #   之后         /infra:watch、fix、study
@@ -193,6 +208,14 @@
 #      harness 仍是假的。
 #   3. 真的 Claude 加临时 Root，不碰真实项目。每批开跑前先列出要跑的项目和大约起几个会话，用户同意后才跑。
 # switch 只由用户执行。
+#
+# 第 3 片的验收场景（临时仓；用单独起的 Rex server，不碰日常的那个）：
+#   1. Main Run 委派一个 reviewer；`rex block call -b <pane> program_resume_records` 里两个 pane 各有一条
+#      trusted 的 `infra agent resume …`，harness 自己的上报不是 chosen。
+#   2. 重启这个 Rex server：两个 pane 都回到原来的对话；show 里 reviewer 是 interrupted、占用登记还在。
+#   3. Main Run 用 send 让它继续，它做完后 report。
+#   4. 让一个 Delegated Run 停在权限确认框上：wait 以 attention 返回并指出 pane，用户回答后标记消失。
+#   5. `infra agent attach <run>` 把焦点切过去；stop 之后 GC root 已删除。
 #
 # 第 2 片的验收场景（临时仓，接在第 1 片的场景之后）：
 #   1. Main Run 有未提交的修改时委派 implementer 被拒绝；提交后委派成功，它出现在新标签页并在 Workdir 启动。
@@ -253,6 +276,7 @@
     {
       config,
       lib,
+      options,
       pkgs,
       settings,
       ...
@@ -277,13 +301,26 @@
         };
       };
 
+      run = "${lib.getExe pkgs.python3} -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from agentctl.cli import main; sys.exit(main())' ${package}/lib";
+
+      # harness 的 hook 调用的程序（约定见 ../harness/harness.nix 的 aor.agent.attention）。不经 `infra`：
+      # 它是胶水，而且 harness 的启动说明在 catalog 里，经带 catalog 的 program 会循环依赖。
+      # Main Run 和日常会话在 shell 这一层就返回，不为每次工具调用起一个 python；失败也不让 hook 报错。
+      attention = pkgs.writeShellApplication {
+        name = "agentctl-attention";
+        text = ''
+          case "''${INFRA_AGENT_RUN:-r1}" in r1) exit 0 ;; esac
+          ${run} attention "$1" </dev/null || true
+        '';
+      };
+
       # 不 export PYTHONPATH：run 会把这个进程换成 harness，环境变量会带进 agent 的对话里。
       # INFRA_AGENT_CATALOG 可以由调用者预先给出，验收时用它换上假的 harness 表。
       program = pkgs.writeShellApplication {
         name = "agentctl";
         text = ''
           export INFRA_AGENT_CATALOG="''${INFRA_AGENT_CATALOG:-${catalog}}"
-          exec ${lib.getExe pkgs.python3} -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from agentctl.cli import main; sys.exit(main())' ${package}/lib "$@"
+          exec ${run} "$@"
         '';
       };
     in
@@ -301,9 +338,21 @@
         );
       };
 
-      config = {
-        aor.control.automation.program = lib.getExe program;
-        aor.agent.playbooks = ./playbook;
-      };
+      config = lib.mkMerge [
+        {
+          aor.control.automation.program = lib.getExe program;
+          aor.agent.playbooks = ./playbook;
+          aor.agent.attention = lib.getExe attention;
+        }
+        # 让 Rex 在 server 重启后执行受管 Run 上报的恢复命令（见 agentctl/restore.py）。规则不带 flags：
+        # 只信任这一条命令本身，编号之后不能再有别的参数。本机没有 Rex 时不需要。
+        (lib.optionalAttrs (options.programs ? rex) {
+          programs.rex.config = ''
+            rex.set("resume.trust.infra", {
+              command = { "infra", "agent", "resume", rex.match.name },
+            })
+          '';
+        })
+      ];
     };
 }

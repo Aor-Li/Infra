@@ -1,6 +1,4 @@
-from .support import HERE, Case
-
-ACTIVATE = str(HERE / "fakes" / "fake-activate")
+from .support import Case
 
 
 class Activate(Case):
@@ -13,9 +11,8 @@ class Activate(Case):
 
         self.ok("spawn", "--role", "reviewer", "--workdir", str(sub), "审", run="r1", activate="bound")
 
-        (call,) = self.rex_calls()
-        command = call[call.index("--") + 1:]
-        self.assertEqual(command[:4], [ACTIVATE, str(sub), "--", "fake-harness"])
+        launch = self.enter("r2", activate="bound")
+        self.assertEqual(launch["env"]["INFRA_AGENT_TEST_ENV"], str(sub))
         self.assertEqual(self.json("show", "r2", run="r1")["devenv"], "已激活")
 
     def test_an_unbound_workdir_starts_without_an_environment_and_says_so(self):
@@ -23,8 +20,8 @@ class Activate(Case):
 
         self.ok("spawn", "--role", "reviewer", "审", run="r1", activate="unbound")
 
-        (call,) = self.rex_calls()
-        self.assertEqual(call[call.index("--") + 1], "fake-harness")
+        launch = self.enter("r2", activate="unbound")
+        self.assertNotIn("INFRA_AGENT_TEST_ENV", launch["env"])
         self.assertIn("没有绑定", self.json("show", "r2", run="r1")["devenv"])
 
     def test_spawn_fails_when_the_binding_exists_but_cannot_be_activated(self):

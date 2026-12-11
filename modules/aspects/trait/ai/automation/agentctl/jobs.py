@@ -1,6 +1,9 @@
 """本机的 Job 登记：<状态目录>/jobs/<job>.json。run 只写这里，不碰 Root。"""
 import os
 import secrets
+import shutil
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -65,6 +68,38 @@ def from_root(root, job):
     return {**m, "delegates": [], "status": "remote"}
 
 
+def gcroots(ctx, job):
+    return ctx.state / "gcroots" / job["job"]
+
+
+def hold(ctx, job):
+    """为这个 Job 此刻用到的 store 产物持有 GC root：harness 表引用了 Role 的设置、提示词、插件和 hook
+    程序，root 住它就 root 住了整个闭包。每次启动或接回 Run 时调用，stop 时由 release 删除。
+    不在 store 里（测试、验收用的表）就不需要；失败只提示，不拦启动。"""
+    path = Path(os.path.realpath(ctx.environ.get("INFRA_AGENT_CATALOG", "")))
+    store_dir = Path(ctx.environ.get("NIX_STORE_DIR") or "/nix/store")
+    if store_dir not in path.parents:
+        return None
+    link = gcroots(ctx, job) / path.name
+    if not link.is_symlink():
+        link.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            p = subprocess.run(["nix-store", "--add-root", str(link), "--realise", str(path)],
+                               capture_output=True, text=True)
+            failed = p.returncode != 0 and p.stderr.strip()
+        except OSError as e:
+            failed = str(e)
+        if failed:
+            print(f"提示：没能为 {path} 建立 GC root，nix 垃圾回收可能删掉运行中的 Run 用到的文件：{failed}",
+                  file=sys.stderr)
+            return None
+    return str(path)
+
+
+def release(ctx, job):
+    shutil.rmtree(gcroots(ctx, job), ignore_errors=True)
+
+
 def _started(pid):
     """进程的启动时刻（/proc 里的第 22 个字段），用来区分被复用的 pid。"""
     try:
@@ -74,14 +109,21 @@ def _started(pid):
     return stat.rsplit(")", 1)[1].split()[19]
 
 
-def mark_main(ctx, record):
-    """记下 Main Run 的进程。exec 不换 pid，所以在 exec 之前记当前进程即可。"""
+def this_process(ctx):
+    """当前进程，连同它所在的 pane。exec 不换 pid，所以在 exec 成 harness 之前记下即可。"""
     pid = os.getpid()
-    record["main"] = {"pid": pid, "started": _started(pid)}
+    return {"pid": pid, "started": _started(pid), "block": ctx.environ.get("REX_BLOCK")}
+
+
+def process_alive(proc):
+    started = proc and _started(proc["pid"])
+    return bool(started) and started == proc["started"]
+
+
+def mark_main(ctx, record):
+    record["main"] = this_process(ctx)
     save(ctx, record)
 
 
 def main_alive(record):
-    main = record.get("main")
-    started = main and _started(main["pid"])
-    return bool(started) and started == main["started"]
+    return process_alive(record.get("main"))

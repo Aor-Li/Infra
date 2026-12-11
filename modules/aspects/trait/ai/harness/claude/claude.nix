@@ -94,12 +94,46 @@
         };
       };
 
+      # Run 停下来等用户时写下标记（约定见 ../harness.nix 的 aor.agent.attention）。
+      # 文档事实（code.claude.com/docs/en/hooks，2026-12）：Notification 的 permission_prompt 在确认框等了
+      # 约 6 秒之后才触发，正好排除一闪而过的确认；StopFailure 在一轮因 API 错误结束时触发（rate_limit、
+      # billing_error、authentication_failed、server_error 等），不分类型一律上报。hook 不在 Bash 的沙箱里
+      # 运行，继承 claude 进程的环境。用户在确认框里选了拒绝之后触发哪个事件，文档没有写：这时标记留到
+      # 下一次工具调用、下一条输入或回报才清掉。
+      # 实测（2026-12-11，Claude Code 2.1.337）：只读的 Run 在手动权限模式下用 WebFetch，确认框出现后标记
+      # 写下，Main Run 的 wait 随即返回；用户选了允许，工具执行完标记清掉；紧接着的下一个确认框再次写下标记。
+      # StopFailure 和「选了拒绝」这两种情况没有实测到。
+      # 沙箱在只读 Run 执行命令期间，会在启动目录的上一级（各 Run 目录所在的那一层）放占位的 .mcp.json 和
+      # .claude/，命令结束后删掉：枚举 Run 目录的程序不能把它们当成 Run。
+      attention =
+        reason:
+        [
+          {
+            hooks = [
+              {
+                type = "command";
+                command = "${config.aor.agent.attention} ${reason}";
+                timeout = 5;
+              }
+            ];
+          }
+        ];
+      attentionHooks = lib.optionalAttrs (config.aor.agent.attention != null) {
+        hooks = {
+          Notification = map (h: h // { matcher = "permission_prompt"; }) (attention "permission");
+          StopFailure = attention "failure";
+          PostToolUse = attention "clear";
+          PostToolUseFailure = attention "clear";
+          UserPromptSubmit = attention "clear";
+        };
+      };
+
       renderRole =
         name: role:
         let
           read = role.access == "read";
           settings = pkgs.writers.writeJSON "claude-role-${name}-settings.json" (
-            lib.optionalAttrs read readOnly
+            lib.optionalAttrs read readOnly // attentionHooks
           );
           prompt = pkgs.writeText "claude-role-${name}.md" (
             role.instructions

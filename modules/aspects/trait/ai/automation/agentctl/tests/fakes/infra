@@ -1,0 +1,4 @@
+#!/usr/bin/env python3
+# 假的 `infra`：像真的分发器一样留在原地当父进程，把 `agent` 之后的参数交给 agentctl。
+import subprocess, sys
+sys.exit(subprocess.run([sys.executable, "-m", "agentctl", *sys.argv[2:]]).returncode)

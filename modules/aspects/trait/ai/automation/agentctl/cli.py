@@ -5,7 +5,7 @@ import os
 import sys
 import uuid
 
-from . import jobs, launch, records, repos, runs, store, tasks
+from . import jobs, launch, records, repos, restore, rex, runs, store, tasks
 from . import records as records_mod
 from .context import Context, Refused
 
@@ -31,18 +31,32 @@ def exec_main(ctx, entry, job, activation=None, resume=False):
     """在当前 pane 里把进程换成 harness。之后这个进程就是 Main Run。"""
     root = job["root"]
     job["devenv"], wrap = activation or launch.activation(ctx, root, inherited=True)
-    argv = wrap + launch.command(entry, job["role"], session=job["session"], resume=resume,
-                                 root=root, workdir=root)
-    env = {
-        **ctx.environ,
-        "INFRA_AGENT_JOB": job["job"],
-        "INFRA_AGENT_RUN": "r1",
-        "INFRA_AGENT_ROOT": root,
-    }
+    argv = wrap + launch.pin(ctx, job, launch.command(
+        entry, job["role"], session=job["session"], resume=resume, root=root, workdir=root))
+    job["catalog"] = jobs.hold(ctx, job)  # 只供排查：接回时一律用当时的 generation
     jobs.mark_main(ctx, job)
+    become(ctx, job, "r1", argv, root, target=job["job"])
+
+
+def become(ctx, job, run, argv, cwd, target):
+    """上报怎样恢复，然后把当前进程换成 harness。"""
+    restore.report(ctx, target, cwd)
     sys.stdout.flush()
-    os.chdir(root)
-    os.execvpe(argv[0], argv, env)
+    os.chdir(cwd)
+    os.execvpe(argv[0], argv, restore.harness_env(ctx, job, run))
+
+
+def enter_delegated(ctx, job, run):
+    """在当前 pane 里启动或接回一个 Delegated Run。spawn 开出的标签页里跑的就是这个。"""
+    if not ctx.in_rex:
+        raise Refused("接回 Delegated Run 需要在 Rex 的 pane 里执行：Main Run 要靠 pane 给它发指令。")
+    if job["status"] == "stopped":
+        raise Refused(f"Job {job['job']} 已停止，不能接回。记录仍在，可以用 show 查看。")
+    record, argv, cwd = runs.enter(ctx, job, run)
+    jobs.hold(ctx, job)
+    if record["status"] == "interrupted":
+        print(f"Run {run} 已接回，记为 interrupted：等 Main Run 用 send 让它继续，或者 close。", flush=True)
+    become(ctx, job, run, argv, cwd, target=f"{job['job']}/{run}")
 
 
 def cmd_resume(ctx, args):
@@ -58,13 +72,35 @@ def cmd_resume(ctx, args):
         job, run = lost[0], None
     owned(ctx, job, "resume")
     if run not in (None, "r1"):
-        raise Refused("目前只能接回 Main Run；Delegated Run 的接回尚未实现。")
+        return enter_delegated(ctx, job, run)
     if job["status"] == "stopped":
         raise Refused(f"Job {job['job']} 已停止，不能接回。记录仍在，可以用 show 查看。")
     if jobs.main_alive(job):
         raise Refused(f"Job {job['job']} 的 Main Run 还在运行（pid {job['main']['pid']}），不能启动第二份。")
     _, entry = launch.harness_entry(ctx.catalog, job["harness"])
     exec_main(ctx, entry, job, resume=True)
+
+
+def cmd_attach(ctx, args):
+    user_only(ctx, "attach")
+    job, run = resolve(ctx, args.target)
+    owned(ctx, job, "attach")
+    if not ctx.in_rex:
+        raise Refused("attach 需要在 Rex 里执行：它把焦点切到 Run 所在的 pane。")
+    if run in (None, "r1"):
+        who, block = "Main Run", (job.get("main") or {}).get("block")
+        gone = not jobs.main_alive(job)
+    else:
+        record = runs.load(job, run)
+        if record is None:
+            raise Refused(f"Job {job['job']} 里没有 Run {run}。")
+        who, block = f"Run {run}", record.get("block")
+        gone = record["status"] == "closed"
+    if not block or gone or rex.pane_state(block) == "gone":
+        raise Refused(f"{who} 现在没有 pane。用 infra agent show 查看它的状态；"
+                      "中断的 Run 用 infra agent resume 接回。")
+    rex.focus(block)
+    print(f"已切到 {who} 的 pane：{block}")
 
 
 def cmd_close(ctx, args):
@@ -97,6 +133,7 @@ def cmd_stop(ctx, args):
         records.journal(job, "job-stopped")
     job["status"] = "stopped"
     jobs.save(ctx, job)
+    jobs.release(ctx, job)
     print(f"Job {job['job']} 已停止。记录保留在 {records.job_dir(job)}")
 
 
@@ -248,6 +285,16 @@ def cmd_send(ctx, args):
     note_untracked(record)
 
 
+def cmd_attention(ctx, args):
+    """由 harness 的 hook 调用，不在 `infra` 的动作表里。不是 Delegated Run 就什么都不做；
+    任何情况都不让 hook 失败。"""
+    try:
+        if ctx.is_delegated and ctx.root and ctx.job:
+            runs.set_attention(ctx.root, ctx.job, ctx.run, None if args.reason == "clear" else args.reason)
+    except OSError:
+        pass
+
+
 def cmd_report(ctx, args):
     if not ctx.is_delegated:
         raise Refused("report 只能由 Delegated Run 调用，用来回报它这一轮的结果。")
@@ -259,7 +306,10 @@ def cmd_wait(ctx, args):
     not_from_delegated(ctx, "wait")
     job, _ = resolve(ctx)
     result = runs.wait(ctx, job, args.runs, timeout=args.timeout)
-    lines = [f"{c['run']} {c['status']}" for c in result["changed"]] or ["超时，没有 Run 发生变化"]
+    lines = [f"{c['run']} {c['status']}" for c in result["changed"]]
+    lines += [f"{a['run']} 需要用户处理：{a['about']}（pane {a['block']}）。请告诉用户，不要代答；"
+              "之后再 wait 等它的结果。" for a in result["attention"]]
+    lines = lines or ["超时，没有 Run 发生变化"]
     emit(args, result, "\n".join(lines) + "\n用 infra agent show <run 编号> 核对记录。")
 
 
@@ -270,10 +320,10 @@ def cmd_show(ctx, args):
         view = runs.load(job, run)
         if view is None:
             raise Refused(f"Job {job['job']} 里没有 Run {run}。")
-        runs.review_state(job, [view])
+        runs.with_attention(job, runs.review_state(job, [view]))
     else:
         view = {**job, "task": tasks.current(job), "occupancy": [],
-                "runs": runs.review_state(job, runs.all_of(job))}
+                "runs": runs.with_attention(job, runs.review_state(job, runs.all_of(job)))}
         if records.agent_dir(job["root"]).is_dir():
             with store.locked(records.agent_dir(job["root"])):
                 view["occupancy"] = runs.occupancy(job["root"])
@@ -287,6 +337,10 @@ def render_run(r):
              f"  票据：{r['ticket'].splitlines()[0]}"]
     if r.get("devenv"):
         lines.append(f"  开发环境：{r['devenv']}")
+    if r.get("attention"):
+        lines.append(f"  需要用户处理：{r['attention']['about']}")
+    if r["status"] == "interrupted":
+        lines.append("  进程中断后已接回，对话还在：用 send 让它继续，或者 close")
     for rep in r["reports"]:
         lines.append(f"  第 {rep['round']} 轮回报 {rep['verdict']}：{rep['evidence']}")
         changes = rep.get("changes")
@@ -336,6 +390,10 @@ def parser():
     s.add_argument("target", nargs="?")
     s.set_defaults(fn=cmd_resume)
 
+    s = sub.add_parser("attach", help="把焦点切到某个 agent 所在的终端面板")
+    s.add_argument("target", nargs="?", help="会话 j1 切到主 agent，r2 或 j1/r2 切到子 agent")
+    s.set_defaults(fn=cmd_attach)
+
     s = sub.add_parser("close", help="关闭子 agent 的终端面板")
     s.add_argument("runs", nargs="+", metavar="RUN")
     s.add_argument("--force", action="store_true", help="终止还在运行的子 agent")
@@ -378,6 +436,10 @@ def parser():
     s = sub.add_parser("report", help="子 agent 回报这一轮的结果，正文从标准输入读取")
     s.add_argument("verdict", choices=["done", "failed", "blocked"])
     s.set_defaults(fn=cmd_report)
+
+    s = sub.add_parser("attention", help=argparse.SUPPRESS)  # 给 harness 的 hook 用
+    s.add_argument("reason", choices=[*runs.ATTENTION, "clear"])
+    s.set_defaults(fn=cmd_attention)
 
     s = sub.add_parser("wait", help="等待子 agent 的状态变化")
     s.add_argument("runs", nargs="+", metavar="RUN")

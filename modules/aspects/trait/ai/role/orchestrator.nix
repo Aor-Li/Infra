@@ -25,7 +25,12 @@
       - 有 Delegated Run 在工作时，你自己只读不写。
       - 用完的 Delegated Run 用 `infra agent close <run 编号>` 关掉。
 
-      权限确认只能由用户回答。Delegated Run 停在确认框上时，告诉用户是哪个标签页，由用户去回答。
+      - show 里是 interrupted 的 Run：它的进程中断过（比如终端重启），对话已经接回但停着。核对它做到哪了，
+        用 send 让它继续，或者 close 之后另开。exited 的 Run 对话续不上，需要时另开。
+
+      权限确认只能由用户回答。wait 提示某个 Run 需要用户处理时（停在确认框上、因 API 错误停下），告诉用户
+      是哪个 pane，由用户去处理（`infra agent attach <run 编号>` 可以切过去）；不要用 send 代答，
+      之后再 wait 等它的结果。
       操作被自动审查拒绝而无法继续时，向用户说明被拒绝的操作，由用户决定。
     '';
   };

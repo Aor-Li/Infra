@@ -22,6 +22,8 @@ elif argv[:2] == ["window", "close"]:
     for w in argv[2:]:
         blocks["block:b" + w.split(":w")[1]] = "gone"
     save()
+elif argv[:2] == ["block", "inspect"]:
+    print(json.dumps({"block": {"block_id": argv[2], "window_id": "window:w" + argv[2].split(":b")[1]}}))
 elif argv[:1] == ["wait"]:
     state = blocks.get(argv[1], "gone")
     if state == "alive":

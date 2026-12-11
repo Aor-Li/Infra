@@ -1,4 +1,6 @@
 """按「harness + Role」查表拼出启动命令。程序不认识任何具体的 harness。"""
+import os
+import shutil
 import subprocess
 
 from .context import Refused
@@ -37,6 +39,22 @@ def command(entry, role, *, session, resume=False, prompt=None, **places):
     if rest and rest[-1] == "--":  # 没有初始输入时，不留下悬空的分隔符
         rest.pop()
     return [template[0], *head, *fill(rest)]
+
+
+def pin(ctx, record, argv):
+    """把启动命令里的 harness 换成这个 Run 第一次启动时用的那个可执行文件，并记进记录。
+
+    命令表里只写名字，第一次启动时按 PATH 找。接回时不能再找一遍：Rex 重启后恢复程序用的是 bash，
+    它的 PATH 顺序和用户平时的 shell 不一定相同，同名的另一份安装会排到前面。实测（2026-12-11，
+    dgx0020）：bash 里 ~/.local/bin 排在 ~/.nix-profile/bin 之前，接回时拿到的是一份旧的原生安装的
+    claude，它不带沙箱依赖，只读的 Run 起不来，还自己升级了一次。记下的路径是 PATH 上的入口，
+    不解析符号链接，所以 switch 之后跟着换代；它不存在了才重新按 PATH 找。
+    """
+    exe = record.get("program")
+    if not (exe and os.access(exe, os.X_OK)):
+        exe = shutil.which(argv[0], path=ctx.environ.get("PATH")) or argv[0]
+    record["program"] = exe
+    return [exe, *argv[1:]]
 
 
 def activation(ctx, workdir, inherited=False):
