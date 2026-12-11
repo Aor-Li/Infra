@@ -1,0 +1,3 @@
+#!/bin/sh
+# 假的登录命令：在账号目录里留下登录状态，内容是收到的参数。
+echo "logged-in $*" > "$ACCT_HOME/auth.json"

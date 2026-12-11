@@ -11,7 +11,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import guards, jobs, launch, records, repos, restore, rex, store
+from . import accounts, guards, jobs, launch, records, repos, restore, rex, store
 from .context import Refused
 
 HOLDING = {"running", "blocked", "interrupted"}
@@ -35,6 +35,18 @@ def all_of(job):
     # 只认带 run.json 的子目录：只读 Run 的沙箱会在 Run 目录的上一级留下占位文件（实测是 .mcp.json）。
     found = [store.read(p) for p in d.glob("*/run.json")] if d.exists() else []
     return sorted((r for r in found if r), key=lambda r: int(r["run"][1:]))
+
+
+def session_of(job, record):
+    """这个 Run 的 harness 会话编号。程序预定的在记录里；由 harness 回报的（见 launch.new_session）
+    写在 Run 目录的 session.json 里，以后者为准。"""
+    told = store.read(run_dir(job, record["run"]) / "session.json")
+    return (told or {}).get("session") or record.get("session")
+
+
+def set_session(root, job_id, run, session):
+    """由 harness 的 hook 调用（在 Run 自己的进程里，只写 Run 目录）。"""
+    store.write(run_dir({"root": root, "job": job_id}, run) / "session.json", {"session": session})
 
 
 def alive(record):
@@ -144,7 +156,7 @@ def _round(root, access, number, ticket):
     return {"round": number, "started": time.time(), "ticket": ticket, **snap}
 
 
-def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False):
+def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False, harness=None, account=None):
     if role not in job["delegates"]:
         allowed = "、".join(job["delegates"]) or "无"
         raise Refused(f"这个 Run 不能委派 Role {role}。可委派的：{allowed}")
@@ -155,10 +167,19 @@ def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False):
     if not ctx.in_rex:
         raise Refused("spawn 需要在 Rex 里运行：Delegated Run 要开在 Rex 的标签页里。")
 
-    _, entry = launch.harness_entry(ctx.catalog, job["harness"])
+    # 账号决定 harness；都不给时和 Main Run 用同一个 harness 的默认登录（不继承 Main Run 的账号）。
+    catalog = ctx.catalog
+    named = accounts.entry(catalog, account) if account else None
+    if named and harness and harness != named["harness"]:
+        raise Refused(f"账号 {account} 属于 {named['harness']}，不能和 --harness {harness} 一起用。")
+    harness, entry = launch.harness_entry(
+        catalog, named["harness"] if named else harness or job["harness"])
     spec = launch.role_entry(entry, role)
     access = spec["access"]
-    devenv, _ = launch.activation(ctx, workdir)  # 激活失败就不委派；前缀在 enter 里重新取
+    acct = accounts.check(catalog, account, access=access)
+    accounts.environment(ctx, account, acct)  # 账号不可用就不委派
+    # 激活失败就不委派；前缀在 enter 里重新取
+    devenv, _ = launch.activation(ctx, workdir, elsewhere=_elsewhere(acct))
     records.ensure(ctx, job)
 
     with store.locked(records.agent_dir(root)):
@@ -174,9 +195,10 @@ def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False):
         store.write(records.manifest_path(job), m)
 
         rdir = run_dir(job, run)
-        session = str(uuid.uuid4())
+        session = launch.new_session(entry)
         record = {
             "run": run, "job": job["job"], "role": role, "access": access,
+            "harness": harness, "account": account,
             "status": "running", "round": 1, "workdir": str(workdir), "session": session,
             "ticket": ticket, "started": first["started"], "devenv": devenv,
             "rounds": [first], "reports": [],
@@ -187,6 +209,7 @@ def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False):
                 f"Root：{root}\nWorkdir：{workdir}\n本 Run 的目录：{rdir}\n"
                 + ("注意：工作区有未提交的修改，这次看到的是未提交状态，回报里请写明。\n"
                    if first["dirty"] else "")
+                + (f"{acct['note']}\n" if acct and acct.get("note") else "")
                 + f"\n{ticket}"
             ),
         }
@@ -211,33 +234,39 @@ def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False):
 
 def enter(ctx, job, run):
     """当前进程即将成为这个 Run 的 harness：第一次是启动，之后是接回（Rex 重启后自动执行，或用户手动）。
-    返回（记录，启动命令，启动目录）。
+    返回（记录，启动命令，启动目录，账号带来的环境变量）。
 
     接回后的状态：回报过的（done / failed / blocked）不变，对话回来了就还能 send；没回报的记为
     interrupted 并保留占用登记，由 Main Run 决定 send 继续还是 close。对账时已经被记成 exited 的
     （Main Run 先于它被接回）同样改记 interrupted，占用登记重新取，取不到就拒绝。
     """
     root = Path(job["root"])
-    _, entry = launch.harness_entry(ctx.catalog, job["harness"])
+    catalog = ctx.catalog
     with store.locked(records.agent_dir(root)):
         record = load(job, run)
         if record is None:
             raise Refused(f"Job {job['job']} 里没有 Run {run}。")
         if record["status"] == "closed":
             raise Refused(f"Run {run} 已经 close，不能接回。需要继续时用 spawn 开一个新的 Run。")
-        first = not record.get("launched")
+        session = session_of(job, record)
+        first = not record.get("launched") or not session  # 会话还没建立就中断了：重新开始
         if not first and alive(record):
             raise Refused(f"Run {run} 的进程还在运行（pane {record.get('block')}），不能启动第二份。")
+        _, entry = launch.harness_entry(catalog, record.get("harness") or job["harness"])
         spec = launch.role_entry(entry, record["role"])
-        record["devenv"], wrap = launch.activation(ctx, record["workdir"])
+        name = record.get("account")
+        acct = accounts.check(catalog, name, access=record["access"])
+        env = accounts.environment(ctx, name, acct)
+        record["devenv"], wrap = launch.activation(ctx, record["workdir"], elsewhere=_elsewhere(acct))
         before = record["status"]
         if not first and before in ("running", "exited", "interrupted"):
             if before == "exited":
                 _require_free(root, record["access"])
             record["status"] = "interrupted"
         rdir = run_dir(job, run)
-        argv = wrap + launch.pin(ctx, record, launch.command(
-            entry, record["role"], session=record["session"], resume=not first,
+        cwd = rdir if spec["cwd"] == "run_dir" else Path(record["workdir"])
+        argv = wrap + launch.executable(ctx, record, acct, cwd, launch.command(
+            entry, record["role"], session=session, resume=not first,
             prompt=record["prompt"] if first else None,
             root=str(root), workdir=record["workdir"], run_dir=str(rdir)))
         record["launched"] = True
@@ -251,7 +280,11 @@ def enter(ctx, job, run):
         set_attention(root, job["job"], run, None)
         records.journal(job, "run-started" if first else "run-resumed", run=run,
                         status=record["status"])
-    return record, argv, rdir if spec["cwd"] == "run_dir" else Path(record["workdir"])
+    return record, argv, cwd, env
+
+
+def _elsewhere(acct):
+    return bool(acct and acct.get("launcher"))
 
 
 def send(ctx, job, run, message, over_limit=False):
@@ -375,6 +408,9 @@ def wait(ctx, job, run_ids, timeout=None):
         raise Refused(f"这个 Job 里没有 Run {'、'.join(missing)}。已有的：{'、'.join(sorted(known)) or '无'}")
     poll = float(ctx.environ.get("INFRA_AGENT_POLL", "2"))
     deadline = None if timeout is None else time.monotonic() + timeout
+    # 有的 harness 在请求批准的那一刻就触发 hook，随后可能由自动审查放行：等它持续一段时间再算数。
+    harnesses = ctx.catalog["harnesses"]
+    grace = lambda r: harnesses.get(r.get("harness") or job["harness"], {}).get("attention_grace", 0)
     while True:
         reconcile(ctx, job)
         changed = [
@@ -384,7 +420,7 @@ def wait(ctx, job, run_ids, timeout=None):
         waiting = []
         for r in all_of(job):
             found = attention(job, r) if r["run"] in run_ids else None
-            if found and not found.get("told"):
+            if found and not found.get("told") and time.time() - found["since"] >= grace(r):
                 waiting.append({"run": r["run"], **found})
                 path = _attention_path(run_dir(job, r["run"]))
                 store.write(path, {"reason": found["reason"], "since": found["since"], "told": True})

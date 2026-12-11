@@ -2,7 +2,9 @@
 import os
 import shutil
 import subprocess
+import uuid
 
+from . import accounts
 from .context import Refused
 
 NOT_BOUND = 3
@@ -24,6 +26,12 @@ def role_entry(entry, role):
     except KeyError:
         known = "、".join(sorted(entry["roles"]))
         raise Refused(f"没有名为 {role} 的 Role。可用的：{known}")
+
+
+def new_session(entry):
+    """新 Run 的会话编号。harness 能在启动时指定编号的，由程序预定；不能的（session.reported），
+    留空，等 harness 的 hook 在会话建立后回报（约定见 trait/ai/harness/harness.nix）。"""
+    return None if entry["session"].get("reported") else str(uuid.uuid4())
 
 
 def command(entry, role, *, session, resume=False, prompt=None, **places):
@@ -57,7 +65,14 @@ def pin(ctx, record, argv):
     return [exe, *argv[1:]]
 
 
-def activation(ctx, workdir, inherited=False):
+def executable(ctx, record, acct, cwd, argv):
+    """启动命令的第一项最终是什么：账号带启动器时是启动器，否则是记下的 harness 可执行文件。"""
+    if acct and acct.get("launcher"):
+        return accounts.wrap(acct, argv, cwd)
+    return pin(ctx, record, argv)
+
+
+def activation(ctx, workdir, inherited=False, elsewhere=False):
     """Workdir 上已有的 Project 绑定怎么激活。返回（记进记录的说明，加在启动命令前面的前缀）。
 
     程序不认识 devenv，只认识调用者传入的激活程序和它的约定：
@@ -65,7 +80,10 @@ def activation(ctx, workdir, inherited=False):
       <程序> <目录> -- <命令…>     在该目录的环境里、当前目录下执行命令
     不重新绑定；有绑定而激活失败时拒绝，不退回到没有环境的启动。
     inherited：Main Run 由用户的 shell 启动，shell 里已经激活时直接沿用。
+    elsewhere：账号带启动器（在容器里运行），本机的环境带不进去，不激活。
     """
+    if elsewhere:
+        return "未激活：这个账号的 Run 不在本机环境里运行", []
     if inherited and ctx.environ.get("DEVENV_ROOT"):
         return "沿用启动时 shell 里已激活的环境", []
     if not ctx.activate:

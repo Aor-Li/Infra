@@ -4,3 +4,6 @@
 # Python 运行缓存
 __pycache__/
 *.py[cod]
+
+# nix build 的输出链接
+/result

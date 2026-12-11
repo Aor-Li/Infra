@@ -35,12 +35,13 @@ def new_id(ctx):
             return job
 
 
-def create(ctx, *, root, harness, role, delegates, session):
+def create(ctx, *, root, harness, role, delegates, session, account=None):
     record = {
         "job": new_id(ctx),
         "root": str(root),
         "host": ctx.host,
         "harness": harness,
+        "account": account,
         "role": role,
         "delegates": delegates,
         "session": session,

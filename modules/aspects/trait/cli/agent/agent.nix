@@ -4,7 +4,7 @@
 # trait/ai/automation 的 agentctl 里，术语与规则见 trait/ai/automation/automation.nix。
 #
 # 动作按调用者分三组。调用者由程序在启动 Run 时写进环境的 Run 编号判断；这是防误操作，不是安全边界。
-#   用户            run  resume  list  show  attach  stop  unlock
+#   用户            run  resume  list  show  attach  stop  unlock  accounts  login    （accounts 谁都可以调用）
 #   Main Run        begin  finish  spawn  wait  send  close      （用户本人也可调用 wait、send、close）
 #   Delegated Run   report
 #
@@ -40,8 +40,10 @@
         else
           {
             actions = [
-              (staying "run" "在当前终端启动一个 agent 会话；--role 指定角色，--bare 不带角色")
+              (staying "run" "在当前终端启动一个 agent 会话；--role 指定角色，--bare 不带角色，--account 指定账号")
               (staying "resume" "把中断的会话或子 agent 接回来（终端重启后会自动执行）")
+              (action "accounts" "列出可用的 agent 程序和具名账号")
+              (action "login" "登录一个具名账号（每台机器一次）；远程登录时加 -- --device-auth")
               (action "list" "列出会话")
               (action "show" "查看一个会话或其中某个 agent 的记录")
               (action "attach" "把焦点切到某个 agent 所在的终端面板")
@@ -49,7 +51,7 @@
               (action "unlock" "强制解除当前项目目录的占用和任务锁（只限用户本人）")
               (action "begin" "开始一项任务（/infra:<名字> 流程的第一步）")
               (action "finish" "结束当前任务；--abandon 表示放弃")
-              (action "spawn" "委派一个子 agent 去做一部分工作")
+              (action "spawn" "委派一个子 agent 去做一部分工作；--account 指定账号，--harness 指定 agent 程序")
               (action "wait" "等待子 agent 的状态变化")
               (action "send" "给回报过的子 agent 发新的指令或答复")
               (action "close" "关闭子 agent 的终端面板")

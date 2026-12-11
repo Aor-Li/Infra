@@ -109,6 +109,19 @@
 # 运行的 Run 继续用启动时的版本。
 # 凭据只保存引用，不写进 store、记录或日志。
 #
+# ── harness 与账号 ────────────────────────────────────────────────────────────────────────────
+#
+# 一个 Job 里的 Run 可以跑在不同的 harness 和账号上，各自记在 Run 的记录里，接回时照记录来。
+# 账号的定义和三种形态见 ../account/account.nix，程序怎样用账号条目见 agentctl/accounts.py。
+#   - 不给账号：用 harness 日常的登录。Delegated Run 默认和 Main Run 用同一个 harness，但不继承它的账号——
+#     用哪个订阅每次都要说出来。
+#   - 账号属于某个 harness，给了 --account 也就定了 harness；和 --harness 矛盾时拒绝。
+#   - 账号在本机不可用（凭据文件不在、还没登录、部署目录不在）时，run 和 spawn 拒绝并说明怎么办，
+#     不退回默认登录。
+#   - 账号可以声明只用于 Delegated Run、只跑某种权限的 Role；带启动器的账号不激活开发环境。
+#   - 会话编号：harness 能在启动时指定的由程序预定；不能的（Codex）由它的 hook 回报，回报之前中断的
+#     Delegated Run 接回时带着初始输入重新开始，Main Run 则无法接回。
+#
 # ── 权限 ──────────────────────────────────────────────────────────────────────────────────────
 #
 # Role 的 `approval` 取 auto（默认，沿用用户日常的自动审查）或 ask。框架不提供全部放行，容器账号也不例外。
@@ -175,8 +188,12 @@
 #
 # resume    只能由用户（或 Rex）执行；进程还活着时拒绝，不启动第二份。接回 Delegated Run 要在 Rex 的 pane 里。
 # attach    把焦点切到 Run 的 pane：Job 编号是 Main Run，`<run>` 是 Delegated Run。
-# run       默认以 orchestrator 启动；--role 指定其它 Role；--bare 不带 Role、不注入任何自动化指令。
-#           待实现：--delegates 调整委派权（带 Role 只能收窄；--bare 默认无、可按次打开）、--account。
+# run       默认以 orchestrator 启动；--role 指定其它 Role；--bare 不带 Role、不注入任何自动化指令；
+#           --harness、--account 见「harness 与账号」。
+#           待实现：--delegates 调整委派权（带 Role 只能收窄；--bare 默认无、可按次打开）。
+# spawn     --harness、--account 同上。
+# accounts  列出 harness 和具名账号，以及各账号在本机是否可用。谁都可以调用。
+# login     只能由用户执行：在账号目录里运行 harness 的登录命令，只对「登录」形态的账号有意义。
 # stop      有 running / blocked / interrupted 的 Delegated Run 时默认拒绝并列出，--force 才终止（记为
 #           exited）；然后关 pane、释放占用登记和 Task 锁。记录保留，Main Run 的对话不被杀掉。
 # finish    --abandon 表示放弃；还有持有占用登记的 Delegated Run 时拒绝。
@@ -197,8 +214,14 @@
 #   3 恢复       三层验收已通过（2026-12-11，第 2、3 层用单独起的 Rex server 真重启过）。Rex 自动恢复、
 #                interrupted、attention 的两个 hook、GC root、attach；接回时用第一次启动时的那个可执行文件。
 #                StopFailure 这一路只直接调用过 hook 程序，没有等到真的 API 错误
-#   4 账号       具名账号、--account、容器账号（与片 2 互不依赖，可对调）
-#   5 Codex      第二种 harness、只读沙箱、Codex 多账号
+#   4 账号       三层验收已通过（2026-12-11，第 3 层：Claude 的 Main Run 委派 Codex 的 reviewer 和容器里的
+#                implementer）。具名账号的三种形态、run / spawn 的 --account 与 --harness、accounts、login；
+#                为了用 Codex 的多账号验收，提前接入了 Codex 的启动说明（Role、只读沙箱、会话编号回报、
+#                attention）。第 3 层没验到的两项：Codex 的只读沙箱拦下一次真实写入（reviewer 按 Role 说明
+#                自己拒绝了，没走到沙箱；同一组参数用 `codex sandbox` 探测过）、Codex 上的确认框标记
+#                （没出现过确认框，hook 只用样例输入调用过）
+#   5 Codex      剩余部分：Playbook 在 Codex 上的形态（Codex 当 Main Run 时没有 /infra:<名字>）、
+#                Codex 作为 Main Run 的整套验收
 #   之后         /infra:watch、fix、study
 #
 # 验收分三层，越往后越贵、跑得越少：
@@ -208,6 +231,15 @@
 #      harness 仍是假的。
 #   3. 真的 Claude 加临时 Root，不碰真实项目。每批开跑前先列出要跑的项目和大约起几个会话，用户同意后才跑。
 # switch 只由用户执行。
+#
+# 第 4 片的验收场景（临时仓；Codex 的账号先由用户 `infra agent login` 登录）：
+#   1. `infra agent accounts` 列出各账号，登录过的显示可用。
+#   2. Claude 的 Main Run 委派 `--account <Codex 账号 A>` 的 reviewer：它在新标签页里以 Codex 启动，
+#      `codex login status` 在那个 pane 的环境里显示的是账号 A；只读沙箱生效；它 report 后 show 里有回报。
+#   3. 同时再委派 `--account <Codex 账号 B>` 的 reviewer：两个 Run 并存，各用各的账号，默认登录没有变。
+#   4. 关掉其中一个 pane 再 resume：回到原来的 Codex 对话，账号不变。
+#   5. 委派 `--account cc-claude` 的 implementer：它在容器里启动，提交后用绝对路径的 `infra` 回报；
+#      委派 reviewer 到这个账号、用它启动 Main Run 都被拒绝。
 #
 # 第 3 片的验收场景（临时仓；用单独起的 Rex server，不碰日常的那个）：
 #   1. Main Run 委派一个 reviewer；`rex block call -b <pane> program_resume_records` 里两个 pane 各有一条
@@ -291,9 +323,32 @@
         rm -rf $out/lib/agentctl/tests
       '';
 
+      # 账号条目：账号对象（trait/ai/account）说的是「哪种形态」，落到哪个环境变量、哪个目录由它所属的
+      # harness 声明（launch.<harness>.account）。两边在这里合成程序用的字段，含义见 agentctl/accounts.py。
+      accountEntry =
+        name: a:
+        let
+          how = config.aor.agent.launch.${a.harness}.account or { };
+        in
+        {
+          inherit (a) harness about;
+        }
+        // lib.optionalAttrs (a.secret != null) { secrets.${how.secretEnv} = a.secret; }
+        // lib.optionalAttrs a.login {
+          env.${how.home.env} = "{home}";
+          home = { inherit (how.home) base share proof; };
+          inherit (how) login;
+        }
+        // lib.optionalAttrs (a.launcher != null) { inherit (a) launcher; }
+        // lib.optionalAttrs (a.requires != [ ]) { inherit (a) requires; }
+        // lib.optionalAttrs (a.note != null) { inherit (a) note; }
+        // lib.optionalAttrs (a.access != null) { inherit (a) access; }
+        // lib.optionalAttrs (!a.main) { main = false; };
+
       catalog = pkgs.writers.writeJSON "agent-catalog.json" {
         default_harness = "claude";
         harnesses = config.aor.agent.launch;
+        accounts = lib.mapAttrs accountEntry config.aor.agent.accounts;
         limits = {
           live_runs = limits.maxLiveRuns;
           rounds = limits.maxRounds;
@@ -311,6 +366,15 @@
         text = ''
           case "''${INFRA_AGENT_RUN:-r1}" in r1) exit 0 ;; esac
           ${run} attention "$1" </dev/null || true
+        '';
+      };
+
+      # harness 的 hook 用它回报会话编号（约定见 ../harness/harness.nix 的 aor.agent.sessionReport）。
+      sessionReport = pkgs.writeShellApplication {
+        name = "agentctl-session";
+        text = ''
+          [ -n "''${INFRA_AGENT_RUN:-}" ] || exit 0
+          ${run} session "$1" </dev/null || true
         '';
       };
 
@@ -343,6 +407,21 @@
           aor.control.automation.program = lib.getExe program;
           aor.agent.playbooks = ./playbook;
           aor.agent.attention = lib.getExe attention;
+          aor.agent.sessionReport = lib.getExe sessionReport;
+
+          assertions = lib.mapAttrsToList (
+            name: a:
+            let
+              how = config.aor.agent.launch.${a.harness}.account or { };
+            in
+            {
+              assertion =
+                config.aor.agent.launch ? ${a.harness}
+                && (a.secret == null || how ? secretEnv)
+                && (!a.login || how ? home);
+              message = "账号 ${name}：harness ${a.harness} 没有启动说明，或者不支持这个账号的形态（见 trait/ai/harness/harness.nix 的 account）。";
+            }
+          ) config.aor.agent.accounts;
         }
         # 让 Rex 在 server 重启后执行受管 Run 上报的恢复命令（见 agentctl/restore.py）。规则不带 flags：
         # 只信任这一条命令本身，编号之后不能再有别的参数。本机没有 Rex 时不需要。

@@ -2,16 +2,11 @@
 #
 # 问：AI 能力的哪一部分？
 #   harness/  agent 程序本体，一个 harness 一个叶子
-#   account/  订阅账号的保存与切换
+#   account/  订阅账号：日常默认登录的切换，以及受管 Run 点名使用的具名账号
 #   role/     与 harness 无关的职责定义，一个 Role 一个叶子
 #   automation/  受管 Run：agentctl 程序、Playbook 与运行协议，术语与规则见 automation/automation.nix
 #   skill/    （尚未建立）skill 来源的统一管理，一个来源一个叶子；合并 harness/claude 与
 #             harness/codex 里重复的安装代码
-#
-# 暂存：账号的设计（实现时搬到 account/account.nix）
-#   账号是 account/ 下的具名对象：所属 harness、sops 凭据引用、可选的启动器；按进程注入，不依赖 caam。
-#   容器账号 cc-claude 建模为带启动器的 Claude 账号。限制：环境变量不进容器、`infra` 不在 PATH（用 store
-#   绝对路径）、容器里没有 nix daemon 所以不激活开发环境、只在部署了容器的机器可用。
 #
 # skill / prompt 等资产目前仍由各 harness 按自己默认的方式管理（如 Claude 的插件市场）。
 # Infra 只写它声明拥有的文件，不接管 harness 的整个配置目录——共享目录会让各家的私有写入与扫描规则

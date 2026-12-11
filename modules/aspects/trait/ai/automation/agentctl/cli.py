@@ -3,26 +3,33 @@ import argparse
 import json
 import os
 import sys
+import unicodedata
 import uuid
 
-from . import jobs, launch, records, repos, restore, rex, runs, store, tasks
+from . import accounts, jobs, launch, records, repos, restore, rex, runs, store, tasks
 from . import records as records_mod
 from .context import Context, Refused
 
 
 def cmd_run(ctx, args):
-    harness, entry = launch.harness_entry(ctx.catalog, args.harness)
+    catalog = ctx.catalog
+    named = accounts.entry(catalog, args.account) if args.account else None
+    if named and args.harness and args.harness != named["harness"]:
+        raise Refused(f"账号 {args.account} 属于 {named['harness']}，不能和 --harness {args.harness} 一起用。")
+    harness, entry = launch.harness_entry(catalog, named["harness"] if named else args.harness)
     role = None if args.bare else args.role
     spec = launch.role_entry(entry, role)
+    acct = accounts.check(catalog, args.account, access=spec["access"], main=True)
+    accounts.environment(ctx, args.account, acct)  # 账号不可用就不登记 Job
     outer = jobs.find_root(ctx.cwd.parent)
     if outer:
         print(f"提示：{ctx.cwd} 处在另一个 Root 之内（{outer}）。在这里登记 Task 或委派会被拒绝，"
               f"要做任务请到 {outer} 启动。", file=sys.stderr)
     activation = launch.activation(ctx, ctx.cwd, inherited=True)  # 激活失败就不登记 Job
-    session = str(uuid.uuid4())
+    session = launch.new_session(entry)
     job = jobs.create(
         ctx, root=ctx.cwd, harness=harness, role=role,
-        delegates=spec["delegates"], session=session,
+        delegates=spec["delegates"], session=session, account=args.account,
     )
     exec_main(ctx, entry, job, activation)
 
@@ -30,20 +37,23 @@ def cmd_run(ctx, args):
 def exec_main(ctx, entry, job, activation=None, resume=False):
     """在当前 pane 里把进程换成 harness。之后这个进程就是 Main Run。"""
     root = job["root"]
+    name = job.get("account")
+    acct = accounts.check(ctx.catalog, name, main=True)
+    env = accounts.environment(ctx, name, acct)
     job["devenv"], wrap = activation or launch.activation(ctx, root, inherited=True)
-    argv = wrap + launch.pin(ctx, job, launch.command(
+    argv = wrap + launch.executable(ctx, job, acct, root, launch.command(
         entry, job["role"], session=job["session"], resume=resume, root=root, workdir=root))
     job["catalog"] = jobs.hold(ctx, job)  # 只供排查：接回时一律用当时的 generation
     jobs.mark_main(ctx, job)
-    become(ctx, job, "r1", argv, root, target=job["job"])
+    become(ctx, job, "r1", argv, root, target=job["job"], env=env)
 
 
-def become(ctx, job, run, argv, cwd, target):
-    """上报怎样恢复，然后把当前进程换成 harness。"""
+def become(ctx, job, run, argv, cwd, target, env=None):
+    """上报怎样恢复，然后把当前进程换成 harness。env 是账号带来的变量，只进 harness 的环境。"""
     restore.report(ctx, target, cwd)
     sys.stdout.flush()
     os.chdir(cwd)
-    os.execvpe(argv[0], argv, restore.harness_env(ctx, job, run))
+    os.execvpe(argv[0], argv, {**restore.harness_env(ctx, job, run), **(env or {})})
 
 
 def enter_delegated(ctx, job, run):
@@ -52,11 +62,11 @@ def enter_delegated(ctx, job, run):
         raise Refused("接回 Delegated Run 需要在 Rex 的 pane 里执行：Main Run 要靠 pane 给它发指令。")
     if job["status"] == "stopped":
         raise Refused(f"Job {job['job']} 已停止，不能接回。记录仍在，可以用 show 查看。")
-    record, argv, cwd = runs.enter(ctx, job, run)
+    record, argv, cwd, env = runs.enter(ctx, job, run)
     jobs.hold(ctx, job)
     if record["status"] == "interrupted":
         print(f"Run {run} 已接回，记为 interrupted：等 Main Run 用 send 让它继续，或者 close。", flush=True)
-    become(ctx, job, run, argv, cwd, target=f"{job['job']}/{run}")
+    become(ctx, job, run, argv, cwd, target=f"{job['job']}/{run}", env=env)
 
 
 def cmd_resume(ctx, args):
@@ -77,8 +87,54 @@ def cmd_resume(ctx, args):
         raise Refused(f"Job {job['job']} 已停止，不能接回。记录仍在，可以用 show 查看。")
     if jobs.main_alive(job):
         raise Refused(f"Job {job['job']} 的 Main Run 还在运行（pid {job['main']['pid']}），不能启动第二份。")
+    if not job.get("session"):
+        raise Refused(f"Job {job['job']} 的会话编号还没有记下（这个 agent 程序在第一条消息之后才回报），"
+                      "没有对话可以接回。用 infra agent stop 结束它，再重新 run。")
     _, entry = launch.harness_entry(ctx.catalog, job["harness"])
     exec_main(ctx, entry, job, resume=True)
+
+
+def width(text):
+    """终端里占的列数：全角字符占两列。"""
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
+
+
+def pad(text, to):
+    return text + " " * (to - width(text))
+
+
+def cmd_accounts(ctx, args):
+    catalog = ctx.catalog
+    view = {"default_harness": catalog["default_harness"], "harnesses": sorted(catalog["harnesses"]),
+            "accounts": []}
+    for name, acct in sorted(catalog.get("accounts", {}).items()):
+        ok, why = accounts.state(ctx, name, acct)
+        view["accounts"].append({"account": name, "harness": acct["harness"],
+                                 "about": acct.get("about", ""), "usable": ok, "state": why})
+    lines = ["agent 程序（不带 --account 时用它日常的登录）"]
+    lines += [f"  {h}{'（默认）' if h == view['default_harness'] else ''}" for h in view["harnesses"]]
+    lines += ["", "具名账号"]
+    rows = [(a["account"], a["harness"], "可用" if a["usable"] else "不可用", a["about"])
+            for a in view["accounts"]]
+    widths = [max(width(r[i]) for r in rows) for i in range(3)] if rows else []
+    for a, row in zip(view["accounts"], rows):
+        lines.append("  " + "  ".join(pad(c, w) for c, w in zip(row, widths)) + "  " + row[3])
+        if not a["usable"]:
+            lines.append(f"  {'':{widths[0]}}  └ {a['state']}")
+    if not rows:
+        lines.append("  没有具名账号。")
+    emit(args, view, "\n".join(lines))
+
+
+def cmd_login(ctx, args):
+    """在账号的环境里执行 harness 的登录命令。登录状态留在账号目录，不影响日常的登录。"""
+    user_only(ctx, "login")
+    acct = accounts.entry(ctx.catalog, args.account)
+    if not acct.get("login"):
+        raise Refused(f"账号 {args.account} 不需要在这里登录：{acct.get('about', '')}")
+    env = accounts.environment(ctx, args.account, acct, ready=False)
+    argv = acct["login"] + [a for a in args.rest if a != "--"]
+    os.execvpe(argv[0], argv, {**ctx.environ, **env})
 
 
 def cmd_attach(ctx, args):
@@ -260,7 +316,8 @@ def cmd_spawn(ctx, args):
     job = delegating_job(ctx)
     runs.reconcile(ctx, job)
     run = runs.spawn(ctx, job, role=args.role, workdir=args.workdir or ctx.cwd,
-                     ticket=args.ticket, label=args.label, over_limit=args.over_limit)
+                     ticket=args.ticket, label=args.label, over_limit=args.over_limit,
+                     harness=args.harness, account=args.account)
     print(run["run"])
     note_untracked(run)
 
@@ -291,6 +348,20 @@ def cmd_attention(ctx, args):
     try:
         if ctx.is_delegated and ctx.root and ctx.job:
             runs.set_attention(ctx.root, ctx.job, ctx.run, None if args.reason == "clear" else args.reason)
+    except OSError:
+        pass
+
+
+def cmd_session(ctx, args):
+    """由 harness 的 hook 调用：回报这个 Run 的会话编号。不是受管 Run 就什么都不做，也不让 hook 失败。"""
+    try:
+        if ctx.is_delegated and ctx.root and ctx.job:
+            runs.set_session(ctx.root, ctx.job, ctx.run, args.session)
+        elif ctx.is_main and ctx.job:
+            job = jobs.load(ctx, ctx.job)
+            if job and job.get("session") != args.session:
+                job["session"] = args.session
+                jobs.save(ctx, job)
     except OSError:
         pass
 
@@ -330,8 +401,15 @@ def cmd_show(ctx, args):
     emit(args, view, render_run(view) if run else render_job(view))
 
 
+def via(record):
+    """记录用的 harness 和账号；老记录没有这两项时不显示。"""
+    parts = [record.get("harness"), record.get("account") and f"账号 {record['account']}"]
+    parts = [p for p in parts if p]
+    return f"  {' '.join(parts)}" if parts else ""
+
+
 def render_run(r):
-    lines = [f"{r['run']}  {r['role']}（{r['access']}）  {r['status']}  第 {r['round']} 轮",
+    lines = [f"{r['run']}  {r['role']}（{r['access']}）  {r['status']}  第 {r['round']} 轮{via(r)}",
              f"  Workdir：{r['workdir']}",
              f"  pane：{r.get('block', '无')}",
              f"  票据：{r['ticket'].splitlines()[0]}"]
@@ -362,7 +440,7 @@ def render_run(r):
 def render_job(v):
     task = v["task"]
     lines = [
-        f"Job {v['job']}  {v['status']}  Role {v['role'] or '无'}  主机 {v['host']}",
+        f"Job {v['job']}  {v['status']}  Role {v['role'] or '无'}  主机 {v['host']}{via(v)}",
         f"  Root：{v['root']}",
         f"  开发环境：{v.get('devenv', '未记录')}",
         f"  记录目录：{records.job_dir(v)}",
@@ -383,12 +461,23 @@ def parser():
     s = sub.add_parser("run", help="在当前终端启动一个 agent 会话")
     s.add_argument("--role", default="orchestrator")
     s.add_argument("--bare", action="store_true", help="不带角色的原生会话")
-    s.add_argument("--harness")
+    s.add_argument("--harness", help="用哪个 agent 程序，默认见 infra agent accounts")
+    s.add_argument("--account", help="用哪个具名账号；省略时用该 agent 程序日常的登录")
     s.set_defaults(fn=cmd_run)
 
     s = sub.add_parser("resume", help="把中断的会话接回来")
     s.add_argument("target", nargs="?")
     s.set_defaults(fn=cmd_resume)
+
+    s = sub.add_parser("accounts", help="列出 agent 程序和具名账号")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_accounts)
+
+    s = sub.add_parser("login", help="登录一个具名账号（每台机器一次）")
+    s.add_argument("account")
+    s.add_argument("rest", nargs=argparse.REMAINDER, metavar="-- 参数",
+                   help="原样交给登录命令的参数，例如远程登录时的 -- --device-auth")
+    s.set_defaults(fn=cmd_login)
 
     s = sub.add_parser("attach", help="把焦点切到某个 agent 所在的终端面板")
     s.add_argument("target", nargs="?", help="会话 j1 切到主 agent，r2 或 j1/r2 切到子 agent")
@@ -422,6 +511,8 @@ def parser():
     s = sub.add_parser("spawn", help="委派一个子 agent 去做一部分工作")
     s.add_argument("--role", required=True)
     s.add_argument("--workdir")
+    s.add_argument("--harness", help="用哪个 agent 程序，默认和主 agent 相同")
+    s.add_argument("--account", help="用哪个具名账号；它决定用哪个 agent 程序")
     s.add_argument("--label", help="标签页名字里角色之后的部分，默认取票据的开头")
     s.add_argument("--over-limit", action="store_true", help="用户同意之后，越过委派数量的上限")
     s.add_argument("ticket", help="交给它的票据或说明")
@@ -440,6 +531,10 @@ def parser():
     s = sub.add_parser("attention", help=argparse.SUPPRESS)  # 给 harness 的 hook 用
     s.add_argument("reason", choices=[*runs.ATTENTION, "clear"])
     s.set_defaults(fn=cmd_attention)
+
+    s = sub.add_parser("session", help=argparse.SUPPRESS)  # 给 harness 的 hook 用
+    s.add_argument("session")
+    s.set_defaults(fn=cmd_session)
 
     s = sub.add_parser("wait", help="等待子 agent 的状态变化")
     s.add_argument("runs", nargs="+", metavar="RUN")

@@ -14,6 +14,8 @@
       - `infra agent spawn --role <Role> "<票据>"` 启动一个 Delegated Run，它出现在 Rex 的新标签页里。
         票据要自足：对方没有这段对话的上下文，写明要它做什么、看哪里、交付什么。
         implementer 可写、reviewer 只读。一个 Root 同时要么若干只读的 Run，要么只有一个写的 Run。
+      - 用哪个订阅账号、哪个 agent 程序由用户决定：用户点名了才加 `--account <名字>` 或 `--harness <名字>`，
+        `infra agent accounts` 列出有哪些、能不能用。账号不可用时把原因告诉用户，不要自己换一个。
       - 委派写之前工作区要干净：你自己的改动先提交，否则 spawn 会被拒绝。
       - 委派之后用后台命令执行 `infra agent wait <run 编号>`，在它完成的通知到来之前继续与用户对话。
       - 记录是唯一真相。每次启动、恢复、收到通知之后，先执行 `infra agent show` 对账，再决定下一步；

@@ -192,6 +192,9 @@
           ];
         };
         bare.argv = [ "claude" ];
+        # 账号（形态见 ../../account/account.nix）：`claude setup-token` 生成的长期 token 经这个变量按进程生效，
+        # 配置目录仍是日常的 ~/.claude。「登录」形态（CLAUDE_CONFIG_DIR 指向账号目录）没有实测，暂不声明。
+        account.secretEnv = "CLAUDE_CODE_OAUTH_TOKEN";
         roles = lib.mapAttrs renderRole config.aor.agent.roles;
       }
       // lib.optionalAttrs (config.aor.agent.playbooks != null) {
