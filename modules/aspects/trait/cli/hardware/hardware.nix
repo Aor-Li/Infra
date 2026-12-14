@@ -13,7 +13,7 @@
 # 查询范围只有一个来源：settings.hosts，由实体逐台写明。命令行不能增减主机，wait 的卡也必须
 # 落在范围内。没填的机器上没有东西可查，领域标为不可用。
 #
-# 同时给 Claude Code / Codex 各装一个 gpu-wait skill，让 agent 等卡时用它而不是自己写轮询。
+# 同时给各 harness 装一个 gpu-wait skill（经 trait/ai/skill 的 aor.agent.skills），让 agent 等卡时用它而不是自己写轮询。
 # skill 里写的是 gpu-wait（= hwstat --wait）的 store 绝对路径：容器里的 Claude 没有 ~/.nix-profile，
 # 但挂了 /nix。
 { lib, ... }:
@@ -102,8 +102,7 @@
           ];
         };
 
-        programs.claude-code.skills.gpu-wait = skill;
-        programs.codex.skills.gpu-wait = skill;
+        aor.agent.skills.gpu-wait = skill;
       };
   };
 }

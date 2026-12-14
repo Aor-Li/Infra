@@ -152,7 +152,7 @@ trait/
 │   ├── harness/                agent 程序本体，一个 harness 一个叶子：claude / codex / opencode / pi …
 │   ├── account/                订阅账号的保存与切换
 │   ├── role/                   与 harness 无关的职责定义，一个 Role 一个叶子
-│   ├── skill/                  （尚未建立）skill 来源的统一管理，一个来源一个叶子
+│   ├── skill/                  skill 来源的统一管理，一个来源一个叶子
 │   └── automation/             受管 Run：agentctl 程序、Playbook 与运行协议
 │
 ├── app/                    问：这是哪一类日常应用？

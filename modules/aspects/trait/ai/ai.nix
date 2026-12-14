@@ -5,19 +5,14 @@
 #   account/  订阅账号：日常默认登录的切换，以及受管 Run 点名使用的具名账号
 #   role/     与 harness 无关的职责定义，一个 Role 一个叶子
 #   automation/  受管 Run：agentctl 程序、Playbook 与运行协议，术语与规则见 automation/automation.nix
-#   skill/    （尚未建立）skill 来源的统一管理，一个来源一个叶子；合并 harness/claude 与
-#             harness/codex 里重复的安装代码
+#   skill/    skill 来源的统一管理，一个来源一个叶子；各 harness 装的是同一份
 #
-# skill / prompt 等资产目前仍由各 harness 按自己默认的方式管理（如 Claude 的插件市场）。
+# prompt、插件等其余资产仍由各 harness 按自己默认的方式管理（如 Claude 的插件市场）。
 # Infra 只写它声明拥有的文件，不接管 harness 的整个配置目录——共享目录会让各家的私有写入与扫描规则
 # 互相干扰；Role 也因此经启动参数叠加，不写进配置目录。
 { den, ... }:
 {
   flake-file.inputs.llm-agents.url = "github:numtide/llm-agents.nix";
-  flake-file.inputs.matt-pocock-skills = {
-    url = "github:mattpocock/skills";
-    flake = false;
-  };
 
   den.aspects.ai =
     let
@@ -47,6 +42,7 @@
         den.aspects.ai.harness
         den.aspects.ai.account
         den.aspects.ai.role
+        den.aspects.ai.skill
         den.aspects.ai.automation
       ];
     };
