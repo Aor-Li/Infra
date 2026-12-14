@@ -224,7 +224,9 @@
 #                重跑：Main Run 和一个回报过、没有 close 的 reviewer 各被接回一份，都在环境里。
 #                遗留一点：Project 的 task 失败时 `devenv shell` 仍然返回 0，--check 把它当作环境可用。
 #                验收时还发现 Claude 的 Run 接回后停在 manual mode，已在 ../harness/claude/claude.nix 修掉
-#                （显式传权限模式）；只用渲染出的 Role 参数直接起 Claude 验过全新启动和接回，没有重跑整套场景）
+#                （显式传权限模式）；修后重跑整套场景：reviewer 正在干活时重启 Rex，Main Run 和它各被
+#                接回一份，都是 auto mode，接回后 Main Run 写文件、跑命令，reviewer 把审查做完并上报，
+#                全程没有弹确认框）
 #   3 恢复       三层验收已通过（2026-12-11，第 2、3 层用单独起的 Rex server 真重启过）。Rex 自动恢复、
 #                interrupted、attention 的两个 hook、GC root、attach；接回时用第一次启动时的那个可执行文件。
 #                StopFailure 这一路只直接调用过 hook 程序，没有等到真的 API 错误
