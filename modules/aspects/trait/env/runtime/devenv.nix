@@ -5,8 +5,8 @@
 # aor.control.env 公开（术语见 trait/cli/cli.nix）。绑定是让 Env 成立的动作，所以实现留在这里；
 # 外壳的目录布局是这个文件的内部细节，不对外承诺。
 #
-# 待实现：aor.control.env 再加一个字段——「在指定目录激活已有绑定后执行命令」的程序，目录没有绑定时以
-# 约定的退出码说明。它给受管 Run 用（见 trait/ai/automation/automation.nix），不重新绑定。
+# 激活程序 env-activate 同样不在 PATH 上，经 aor.control.env.activate 公开：在指定目录激活已有的绑定后
+# 执行一条命令，不重新绑定。它给不经过 shell hook 的启动者用（受管 Run，由 trait/cli/agent 传给 agentctl）。
 #
 # devenv 需要磁盘上有一个放着 devenv.yaml + devenv.nix 的目录。这两个文件不进仓库，由这里按
 # env.projects 生成：yaml 把 Infra 声明为 input、让 nixpkgs 跟随 Project 指定的那个 flake input，
@@ -142,6 +142,43 @@ in
           fi
         '';
       };
+
+      # 有没有绑定问 devenv 自己（hook-should-activate，shell hook 用的同一个内部命令，会向上找绑定过的
+      # 祖先目录；升级 devenv 后若它改了，--check 会把所有目录都报成没有绑定）。激活用 `devenv shell`，
+      # 和 hook 进目录时做的完全一样（含 enterShell 与 tasks），所以第一次要构建环境，之后走缓存。
+      # 实测（2026-12-14，devenv 2.4.0）：`devenv shell -- <命令>` 把自己换成 bash 再运行命令，参数原样
+      # 传递，终端和退出码都透传；它只认当前目录，所以先进绑定的目录，再用 env -C 回到调用者的目录。
+      activate = pkgs.writeShellApplication {
+        name = "env-activate";
+        runtimeInputs = [ pkgs.devenv ];
+        text = ''
+          usage() {
+            echo "用法：env-activate --check <目录> | env-activate <目录> -- <命令…>" >&2
+            exit 2
+          }
+
+          bound() {
+            [ -n "$(cd "$1" && devenv hook-should-activate 2>/dev/null)" ]
+          }
+
+          if [ "''${1:-}" = "--check" ]; then
+            [ "$#" -eq 2 ] || usage
+            bound "$2" || exit 3
+            cd "$2"
+            # 输出都走 stderr；devenv 自己的退出码不外传，免得和「没有绑定」的 3 撞上。
+            devenv shell -- true >&2 || exit 1
+            exit 0
+          fi
+
+          [ "$#" -ge 3 ] && [ "$2" = "--" ] || usage
+          dir="$1"
+          shift 2
+          bound "$dir" || exit 3
+          here="$PWD"
+          cd "$dir"
+          exec devenv shell -- ${lib.getExe' pkgs.coreutils "env"} -C "$here" "$@"
+        '';
+      };
     in
     {
       options.aor.control.env = lib.mkOption {
@@ -153,6 +190,14 @@ in
               bind = lib.mkOption {
                 type = lib.types.str;
                 description = "绑定程序：`[--live] <project>`，在代码仓目录里执行。";
+              };
+              activate = lib.mkOption {
+                type = lib.types.str;
+                description = ''
+                  激活程序，只激活已有的绑定：
+                    --check <目录>        0 有绑定且环境可用；3 没有绑定；其它 有绑定但激活失败
+                    <目录> -- <命令…>     在该目录的环境里、调用者的当前目录下执行命令
+                '';
               };
               projects = lib.mkOption {
                 type = lib.types.listOf lib.types.str;
@@ -166,6 +211,7 @@ in
       config = {
         aor.control.env = {
           bind = lib.getExe bind;
+          activate = lib.getExe activate;
           projects = lib.attrNames projects;
         };
 

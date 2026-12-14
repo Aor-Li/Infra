@@ -13,20 +13,25 @@
 # `infra` 要是把自己 exec 成 agentctl 再 exec 成 harness，上报的进程就不再是 `infra`
 # （实测与约定见 trait/ai/automation/agentctl/restore.py）。
 #
-# 待实现：开发环境。agentctl 已经接受放在动作名之前的 `--env-activate <激活程序>`（约定见
-# trait/ai/automation/agentctl/launch.py 的 activation），这里还没有传：Env 一侧的激活程序尚未提供。
-# 目前一律不激活，Job 和 Run 的记录里注明「未激活：本机没有 Env」。
+# 开发环境：本机有 Env 的控制接口（aor.control.env）时，把它的激活程序放在动作名之前传给 agentctl
+# （`--env-activate`，约定见 trait/ai/automation/agentctl/launch.py 的 activation）。agentctl 不认识 Env，
+# Env 也不认识受管 Run，两边在这里接上。本机没有 Env 时不传，Job 和 Run 的记录里注明「未激活：本机没有 Env」。
 {
   den.aspects.cli.agent.homeManager =
-    { config, ... }:
+    { config, lib, ... }:
     let
       automation = config.aor.control.automation or null;
+      env = config.aor.control.env or null;
       action = name: about: {
         inherit name about;
         run = [
           automation.program
-          name
-        ];
+        ]
+        ++ lib.optionals (env != null) [
+          "--env-activate"
+          env.activate
+        ]
+        ++ [ name ];
       };
       staying = name: about: action name about // { stay = true; };
     in

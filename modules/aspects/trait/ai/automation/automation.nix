@@ -182,7 +182,8 @@
 # 环境的程序由 `infra` 放在动作名之前传入（--env-activate，约定见 agentctl/launch.py 的 activation）。
 # Run 启动时激活 Workdir 上已有的 Project 绑定，不重新绑定：没有绑定就直接启动并在记录里注明；有绑定而
 # 激活失败则拒绝启动。Main Run 由用户的 shell 启动，shell 里已经激活时直接沿用。
-# 程序一侧已实现并用假的激活程序测过；Env 一侧的激活程序尚未提供，`infra agent` 目前不传这个参数。
+# 激活程序由 Env 提供（trait/env/runtime/devenv.nix 的 env-activate），trait/cli/agent 把它传进来。
+# 第一次激活要构建环境，可能几分钟，期间 run / spawn 没有输出。
 # 状态是普通 JSON 文件加只追加的 journal.jsonl，写入用临时文件加改名；不用 SQLite，不设常驻进程，每个动作
 # 是一个短命进程。占用登记是文件内容，flock 只用于修改文件的瞬间。与 Rex 的交互全部经 `rex` 命令行。
 #
@@ -212,7 +213,11 @@
 #                wait report show list close finish stop unlock resume（resume 仅手动接回 Main Run）；
 #                Task 锁和读的占用登记；不激活开发环境
 #   2 写路径     三层验收已通过（2026-12-10）。implementer、写的占用登记、干净检查、HEAD 对比、
-#                审阅过期、send 与轮次、护栏；开发环境激活只做了程序一侧，等 Env 提供激活程序后接通
+#                审阅过期、send 与轮次、护栏；开发环境激活（程序一侧在这一片，Env 一侧 2026-12-14 接通：
+#                第 1 层用假的激活程序；第 2 层用真的 devenv 加临时绑定跑过 Main Run 的有绑定、没有绑定、
+#                绑定坏掉、沿用 shell 四种情况。没验到的：Delegated Run 经真的 devenv 启动（只有第 1 层）、
+#                真的 harness 在真的 Project 里启动——`devenv shell` 在 `infra` 和 harness 之间多了一层
+#                bash，Rex 会不会因此信任 harness 自己的恢复上报没有实测，目前靠去掉 token 这一道防着）
 #   3 恢复       三层验收已通过（2026-12-11，第 2、3 层用单独起的 Rex server 真重启过）。Rex 自动恢复、
 #                interrupted、attention 的两个 hook、GC root、attach；接回时用第一次启动时的那个可执行文件。
 #                StopFailure 这一路只直接调用过 hook 程序，没有等到真的 API 错误
@@ -229,12 +234,10 @@
 #                Codex 的只读沙箱拦下了一次真实写入（Read-only file system）。仍然没验到的：Codex 上的确认框
 #                标记——reviewer 按 Role 说明拒绝申请提升权限，确认框没有出现
 #   之后         /infra:watch、fix、study：内容和方向等用户定；watch 还需要可靠的事件唤醒
-#   待办         不成片、彼此独立的三项：
+#   待办         不成片、彼此独立的两项：
 #                - run --delegates（规则见上面「各动作的规则」的 run）。等用户定两点：--bare 打开委派权时带不带
 #                  Playbook 插件；没有 Role 说明时模型怎么知道运行协议。另外 launch.command 现在按 Role 的
 #                  delegates 决定加不加插件，实现时要改成按 Job 的
-#                - 开发环境激活：程序一侧已做完（见上面「实现形态」），等 Env 提供激活程序后，在
-#                  trait/cli/agent/agent.nix 里把 --env-activate 传进来
 #                - ~/.local/share/infra-env/ 要不要搬到 ~/.infra/env/：搬的话每个已绑定的代码仓都要重新绑定，
 #                  等用户决定（trait/env/runtime/devenv.nix 开头）
 #   收尾         各机器都 switch 过之后删掉下面的一次性搬迁 agentStateMove；容器的 container.sh 若肯多透传
