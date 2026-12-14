@@ -6,8 +6,6 @@
 # 独立配置目录；怎么渲染由各 harness 自己决定（见 ../harness/）。原生 claude / codex 不注入 Role。
 # 账号和模型不是 Role 的字段，是启动参数：同一个 Role 换账号不应该变成另一个 Role。
 # 取舍见 docs/adr/0003-managed-agent-execution.md，术语见 ../automation/automation.nix。
-#
-# 尚未实现的字段：subagents（声明禁用 harness 内置的子 agent）。
 { den, ... }:
 {
   den.aspects.ai.role = {
@@ -50,6 +48,11 @@
                   type = lib.types.listOf lib.types.str;
                   default = [ ];
                   description = "可以委派给哪些 Role。空表示没有委派权。";
+                };
+                subagents = lib.mkOption {
+                  type = lib.types.bool;
+                  default = true;
+                  description = "能不能用 harness 内置的子 agent（含内置的 Workflow 工具）。false 时由 harness 去掉这些工具；做不到的 harness 只能写进说明，见各自的 .nix。";
                 };
                 approval = lib.mkOption {
                   type = lib.types.enum [

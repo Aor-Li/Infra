@@ -128,10 +128,22 @@
         };
       };
 
+      # Role 的 subagents = false：去掉 Agent 和 Workflow 两个工具（2.1.337 里的名字）。只按参数渲染过，
+      # 没有在真实会话里确认过模型确实看不到它们；目前也没有 Role 用到。
       renderRole =
         name: role:
         let
           read = role.access == "read";
+          denied =
+            lib.optionals read [
+              "Edit"
+              "Write"
+              "NotebookEdit"
+            ]
+            ++ lib.optionals (!role.subagents) [
+              "Agent"
+              "Workflow"
+            ];
           settings = pkgs.writers.writeJSON "claude-role-${name}-settings.json" (
             lib.optionalAttrs read readOnly // attentionHooks
           );
@@ -160,12 +172,7 @@
             "--permission-mode"
             (if role.approval == "ask" then "manual" else "auto")
           ]
-          ++ lib.optionals read [
-            "--disallowedTools"
-            "Edit"
-            "Write"
-            "NotebookEdit"
-          ]
+          ++ lib.optionals (denied != [ ]) ([ "--disallowedTools" ] ++ denied)
           ++ [
             "--"
             "{prompt}"

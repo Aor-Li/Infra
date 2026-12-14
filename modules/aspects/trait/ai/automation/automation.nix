@@ -24,7 +24,8 @@
 # ── 委派 ──────────────────────────────────────────────────────────────────────────────────────
 #
 # 委派深度恒为 1：委派权来自 Role 的 `delegates` 字段，Delegated Run 调用 spawn 被拒绝。
-# harness 内置的子 agent 和内置 Workflow 工具默认对所有 Role 可用，短任务不必外部化。
+# harness 内置的子 agent 和内置 Workflow 工具默认对所有 Role 可用，短任务不必外部化；Role 的
+# `subagents = false` 关掉它们（Claude 去掉工具，Codex 只能写进说明，见各自的 .nix）。
 # 调用者是谁，由程序在启动 Run 时写入的 Run 编号判断。
 #
 # 三个计数护栏，默认值放本 aspect 的 settings：

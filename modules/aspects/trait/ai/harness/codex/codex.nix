@@ -204,6 +204,15 @@
           命令会在沙箱里失败。
       '';
 
+      # Role 的 subagents = false 在 Codex 上只能写进说明，去不掉工具。探测（2026-12-14，Codex 0.174.0，临时的
+      # CODEX_HOME 加 `codex debug prompt-input`，不调用模型）：collaboration 这组工具（spawn_agent 等）在
+      # `-c features.multi_agent=false`、multi_agent_v2、collab、collaboration_modes 各种取值下都还在；
+      # agents.max_depth=0 被接受但工具不变；agents.max_threads=0 报错（至少是 1）。
+      noSubagents = ''
+
+        不要使用内置的子 agent：collaboration 这组工具（spawn_agent 等）一律不调用，所有工作在本对话里完成。
+      '';
+
       # 启动命令的每一项都会经程序做占位符替换，说明文字里的花括号要转义。
       literal = lib.replaceStrings [ "{" "}" ] [ "{{" "}}" ];
       readOnly = [
@@ -226,7 +235,8 @@
 
               这个 Role 该用的 skill：${lib.concatStringsSep "、" role.skills}。
             ''
-            + lib.optionalString (role.delegates != [ ]) delegating;
+            + lib.optionalString (role.delegates != [ ]) delegating
+            + lib.optionalString (!role.subagents) noSubagents;
         in
         {
           inherit (role) access delegates;
