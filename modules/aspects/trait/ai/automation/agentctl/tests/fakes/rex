@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # 假的 rex：把每次调用记进 $FAKE_REX_DIR/calls.jsonl（send 连同标准输入），按 blocks.json 里的状态回答 wait。
-# blocks.json: {"<block>": "alive" | "exited" | "gone"}，测试可以直接改它。
+# blocks.json: {"<block>": "alive" | "exited" | "gone"}，测试可以直接改它。$FAKE_REX_FAIL 非空时开标签页失败。
 import json, os, sys
 d = os.environ["FAKE_REX_DIR"]
 argv = sys.argv[1:]
@@ -13,7 +13,9 @@ bp = os.path.join(d, "blocks.json")
 blocks = json.load(open(bp)) if os.path.exists(bp) else {}
 def save():
     json.dump(blocks, open(bp, "w"))
-if argv[:2] == ["window", "new"]:
+if argv[:2] == ["window", "new"] and os.environ.get("FAKE_REX_FAIL"):
+    sys.stderr.write("Error: no session\n"); sys.exit(1)
+elif argv[:2] == ["window", "new"]:
     n = len(blocks) + 1
     blocks[f"block:b{n}"] = "alive"
     save()

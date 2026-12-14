@@ -220,7 +220,16 @@ def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False, harn
     # 启动命令在那一刻按当时的 generation 拼出来。
     cwd = rdir if spec["cwd"] == "run_dir" else workdir
     title = f"{role}·{label or ticket.splitlines()[0][:24]}"
-    window, block = rex.new_window(title, cwd=cwd, argv=[*restore.ENTRY, f"{job['job']}/{run}"])
+    try:
+        window, block = rex.new_window(title, cwd=cwd, argv=[*restore.ENTRY, f"{job['job']}/{run}"])
+    except Refused as e:
+        # 记录和占用登记已经写下而标签页没开出来：没有 pane 也没有进程，对账永远看不出它已经不在。
+        with store.locked(records.agent_dir(root)):
+            record["status"] = "exited"
+            save(job, record)
+            records.journal(job, "run-exited", run=run, reason="标签页没有开出来")
+            occupancy(root)
+        raise Refused(f"{e}\n这次委派记为 {run}（exited），占用登记已释放；排除原因后重新 spawn。")
     with store.locked(records.agent_dir(root)):
         record = load(job, run)  # 标签页里的进程可能已经登记了自己
         record.setdefault("window", window)

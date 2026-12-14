@@ -81,6 +81,15 @@ class Spawn(Case):
         err = self.refused("spawn", "--role", "reviewer", "--workdir", str(self.tmp), "x", run="r1")
         self.assertIn("Root", err)
 
+    def test_a_run_whose_tab_could_not_be_opened_does_not_stay_running(self):
+        err = self.refused("spawn", "--role", "reviewer", "审", run="r1", extra={"FAKE_REX_FAIL": "1"})
+
+        self.assertIn("没能开出标签页", err)
+        shown = self.json("show", run="r1")
+        self.assertEqual([r["status"] for r in shown["runs"]], ["exited"])
+        self.assertEqual(shown["occupancy"], [])
+        self.ok("spawn", "--role", "implementer", "改", run="r1")  # 占用登记没有被它留住
+
 
 class SpawnWithoutTask(Case):
     def test_first_spawn_creates_the_record_dir(self):

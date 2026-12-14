@@ -194,7 +194,7 @@
 # run       默认以 orchestrator 启动；--role 指定其它 Role；--bare 不带 Role、不注入任何自动化指令；
 #           --harness、--account 见「harness 与账号」。
 #           待实现：--delegates 调整委派权（带 Role 只能收窄；--bare 默认无、可按次打开）。
-# spawn     --harness、--account 同上。
+# spawn     --harness、--account 同上。Rex 没能开出标签页时，这个 Run 记为 exited 并释放占用登记。
 # accounts  列出 harness 和具名账号，以及各账号在本机是否可用。谁都可以调用。
 # login     只能由用户执行：在账号目录里运行 harness 的登录命令，只对「登录」形态的账号有意义。
 # stop      有 running / blocked / interrupted 的 Delegated Run 时默认拒绝并列出，--force 才终止（记为
