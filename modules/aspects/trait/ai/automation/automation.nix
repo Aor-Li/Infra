@@ -223,7 +223,8 @@
 #                已激活。Rex 重启后的自动接回在有绑定的目录里起初失败——bash 的 devenv hook 抢先进了环境
 #                shell，Run 一份都没起来；改成恢复用的 shell 不挂 hook（trait/env/runtime/devenv.nix）之后
 #                重跑：Main Run 和一个回报过、没有 close 的 reviewer 各被接回一份，都在环境里。
-#                遗留一点：Project 的 task 失败时 `devenv shell` 仍然返回 0，--check 把它当作环境可用。
+#                Project 的 task 失败时 `devenv shell` 仍然返回 0，--check 另外看 task 的结果（同日补上，
+#                临时绑定加一个必定失败的 task 验过，没有经过真实的 Run）。
 #                验收时还发现 Claude 的 Run 接回后停在 manual mode，已在 ../harness/claude/claude.nix 修掉
 #                （显式传权限模式）；修后重跑整套场景：reviewer 正在干活时重启 Rex，Main Run 和它各被
 #                接回一份，都是 auto mode，接回后 Main Run 写文件、跑命令，reviewer 把审查做完并上报，

@@ -148,6 +148,8 @@ in
       # 和 hook 进目录时做的完全一样（含 enterShell 与 tasks），所以第一次要构建环境，之后走缓存。
       # 实测（2026-12-14，devenv 2.4.0）：`devenv shell -- <命令>` 把自己换成 bash 再运行命令，参数原样
       # 传递，终端和退出码都透传；它只认当前目录，所以先进绑定的目录，再用 env -C 回到调用者的目录。
+      # Project 的 task 失败时 `devenv shell` 照样进环境并返回 0（只在 stderr 里报），所以 --check 再单独跑一次
+      # devenv:enterShell 这个 task 看退出码：失败返回 1，结果有缓存，成功时约 0.2 秒（实测同上）。
       activate = pkgs.writeShellApplication {
         name = "env-activate";
         runtimeInputs = [ pkgs.devenv ];
@@ -167,6 +169,7 @@ in
             cd "$2"
             # 输出都走 stderr；devenv 自己的退出码不外传，免得和「没有绑定」的 3 撞上。
             devenv shell -- true >&2 || exit 1
+            devenv tasks run devenv:enterShell >&2 || exit 1
             exit 0
           fi
 
