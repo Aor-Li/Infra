@@ -220,7 +220,16 @@ in
         xdg.dataFile = shellFiles;
 
         # devenv 自带的目录 hook：进入已 allow 的目录时激活环境。fish 的包里没有 vendor_conf.d，三种 shell 都显式挂上。
-        programs.bash.initExtra = ''eval "$(${lib.getExe pkgs.devenv} hook bash)"'';
+        # 以 `bash --posix` 启动的 bash 不挂：Rex server 重启后恢复 pane 里的程序时就是这样起登录 shell，读完
+        # 启动文件再把程序作为前台任务启动（见 trait/dev/shell/shell.nix 的 execFish）。pane 的目录有绑定时，
+        # hook 会抢先在第一个提示符处进入 `devenv shell`，Rex 的程序就不再启动——受管 Run 接不回来，pane 里
+        # 只剩一个环境里的 shell（实测 2026-12-14，Rex 1.0.2-preview.1、devenv 2.4.0）。受管 Run 的环境由
+        # 恢复命令自己激活（env-activate），不靠 hook。代价：恢复出来的程序退出后，落到的 bash 不会自动激活。
+        programs.bash.initExtra = ''
+          if [[ "$(ps -o args= -p $$ 2>/dev/null)" != *" --posix"* ]]; then
+            eval "$(${lib.getExe pkgs.devenv} hook bash)"
+          fi
+        '';
         programs.zsh.initContent = ''eval "$(${lib.getExe pkgs.devenv} hook zsh)"'';
         programs.fish.interactiveShellInit = "${lib.getExe pkgs.devenv} hook fish | source";
       };

@@ -172,7 +172,8 @@
 # 在 Root 下不带编号执行 resume，接回该 Root 下没有存活 Main Run 的 Job。
 # Rex 恢复程序要三个条件，缺一个 pane 里就只剩 shell：下面的信任规则（写进 Rex 的 init.lua，改动后要
 # `rex config reload` 或重启 server）；`infra` 在登录 shell 的 PATH 上；登录 shell 的启动文件不把自己换成
-# 别的 shell（见 trait/dev/shell/shell.nix 的 execFish）。Rex 对同一条保存的记录只试一次。
+# 别的 shell，也不在第一个提示符处启动别的前台程序（见 trait/dev/shell/shell.nix 的 execFish、
+# trait/env/runtime/devenv.nix 的 bash hook）。Rex 对同一条保存的记录只试一次。
 #
 # ── 实现形态 ──────────────────────────────────────────────────────────────────────────────────
 #
@@ -215,9 +216,15 @@
 #   2 写路径     三层验收已通过（2026-12-10）。implementer、写的占用登记、干净检查、HEAD 对比、
 #                审阅过期、send 与轮次、护栏；开发环境激活（程序一侧在这一片，Env 一侧 2026-12-14 接通：
 #                第 1 层用假的激活程序；第 2 层用真的 devenv 加临时绑定跑过 Main Run 的有绑定、没有绑定、
-#                绑定坏掉、沿用 shell 四种情况。没验到的：Delegated Run 经真的 devenv 启动（只有第 1 层）、
-#                真的 harness 在真的 Project 里启动——`devenv shell` 在 `infra` 和 harness 之间多了一层
-#                bash，Rex 会不会因此信任 harness 自己的恢复上报没有实测，目前靠去掉 token 这一道防着）
+#                绑定坏掉、沿用 shell 四种情况；第 3 层 2026-12-14 在绑到 cutlass 的临时仓里用 Claude 跑过：
+#                Main Run 和 reviewer 都在环境里启动，`devenv shell` 一路 exec 到 harness，`infra` 和 harness
+#                之间没有多出进程，两个 pane 的恢复记录都只有 `infra` 这一条；手动 resume 回到原对话且环境
+#                已激活。Rex 重启后的自动接回在有绑定的目录里起初失败——bash 的 devenv hook 抢先进了环境
+#                shell，Run 一份都没起来；改成恢复用的 shell 不挂 hook（trait/env/runtime/devenv.nix）之后
+#                重跑：Main Run 和一个回报过、没有 close 的 reviewer 各被接回一份，都在环境里。
+#                遗留两点：Project 的 task 失败时 `devenv shell` 仍然返回 0，--check 把它当作环境可用；
+#                Claude 的 Run 接回后停在 manual mode（第一次启动是 auto mode，启动参数只差 --resume），
+#                approval = auto 的 Role 接回后因此会弹确认框，原因没有查）
 #   3 恢复       三层验收已通过（2026-12-11，第 2、3 层用单独起的 Rex server 真重启过）。Rex 自动恢复、
 #                interrupted、attention 的两个 hook、GC root、attach；接回时用第一次启动时的那个可执行文件。
 #                StopFailure 这一路只直接调用过 hook 程序，没有等到真的 API 错误
