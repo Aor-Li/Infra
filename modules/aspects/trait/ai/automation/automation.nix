@@ -1,7 +1,6 @@
 # 关掉它你会失去：受管 Run——`infra agent` 背后的程序 agentctl、Playbook 与运行协议。
 #
-# 状态：第 1 片（只读贯通）、第 2 片（写路径）、第 3 片（恢复）已实现，其余按文末的分片进行。为什么这样设计、否掉了哪些方案见
-# docs/adr/0003-managed-agent-execution.md。
+# 状态：第 1 片（只读贯通）到第 5 片（Codex 当 Main Run）已实现并验收；其余按文末的分片进行。为什么这样设计、否掉了哪些方案见 docs/adr/0003-managed-agent-execution.md。
 #
 # ── 术语 ──────────────────────────────────────────────────────────────────────────────────────
 #
@@ -37,9 +36,11 @@
 #
 # ── Playbook 与 Task ──────────────────────────────────────────────────────────────────────────
 #
-# Playbook 放 playbook/<名字>/，打成名为 `infra` 的插件，只叠加给有委派权的 Main Run。它不是程序执行的
-# 固定流程：正文告诉模型这类任务怎么做，第一步是 `infra agent begin <名字>`。名字只是标签，程序存进
-# manifest 用于显示，不校验、不据此改变行为。首版只有 /infra:feature；候选 fix、study；持续职责
+# Playbook 放 playbook/<名字>/，由各 harness 打成名为 `infra` 的插件，只叠加给有委派权的 Main Run。它不是
+# 程序执行的固定流程：正文告诉模型这类任务怎么做，第一步是 `infra agent begin <名字>`。名字只是标签，程序
+# 存进 manifest 用于显示，不校验、不据此改变行为。正文与 harness 无关，只写一份；触发的写法随 harness：
+# Claude 是 /infra:<名字>，Codex 是输入 `$` 从列表里选 infra:<名字>。正文按 Claude 的能力写（后台命令），
+# 别的 harness 做法不同的地方，由它在渲染 Role 时补一段说明（见 ../harness/codex/codex.nix 的 delegating）。首版只有 /infra:feature；候选 fix、study；持续职责
 # /infra:watch 需要可靠的事件唤醒，属后续切片。
 #
 # 上游 skill 原文不动。定制分四级，能用前面的就不用后面的：
@@ -143,7 +144,8 @@
 #   - 程序不依赖任何 harness 自己的临时目录或状态目录：Run 需要落盘的东西都写在 Run 目录。
 #     harness 的沙箱若额外放开了别的目录（如它自己的临时目录），Root 不能建在那里面。
 #   Claude  见 ../harness/claude/claude.nix。
-#   Codex   参数组合待 Codex 切片实测。
+#   Codex   见 ../harness/codex/codex.nix。它的 Main Run 也在沙箱里（用户日常的那个），`infra agent` 的委派
+#           动作靠放行规则在沙箱之外运行。
 # report 的正文从标准输入读取，由程序写成证据文件。
 # 只读的 Run 里 report 也在沙箱中，只能写 Run 目录：它只写本 Run 的状态与回报。Job 的 journal、
 # Root 一层的占用登记由沙箱之外的动作对账——wait / show / spawn 等先读各 Run 目录的状态，再更新共享文件。
@@ -221,8 +223,11 @@
 #                自己拒绝了，没走到沙箱；同一组参数用 `codex sandbox` 探测过）、Codex 上的确认框标记
 #                （没出现过确认框，hook 只用样例输入调用过）。验收后才补的一处也没经过真实的 Run：
 #                容器账号的启动器退出时清掉容器里的进程（../account/cc-claude.nix，清理逻辑单独验过）
-#   5 Codex      剩余部分：Playbook 在 Codex 上的形态（Codex 当 Main Run 时没有 /infra:<名字>）、
-#                Codex 作为 Main Run 的整套验收
+#   5 Codex      三层验收已通过（第 1、2 层 2026-12-11，第 3 层 2026-12-14：Codex 的 Main Run 委派 Codex 的
+#                reviewer）。Playbook 插件按次打开、Main Run 的放行规则、Role 里给 Codex 的补充说明，做法和
+#                探测结果见 ../harness/codex/codex.nix；程序一侧没有改动。第 3 层顺带补上了第 4 片的一项：
+#                Codex 的只读沙箱拦下了一次真实写入（Read-only file system）。仍然没验到的：Codex 上的确认框
+#                标记——reviewer 按 Role 说明拒绝申请提升权限，确认框没有出现
 #   之后         /infra:watch、fix、study
 #   收尾         各机器都 switch 过之后删掉下面的一次性搬迁 agentStateMove；容器的 container.sh 若肯多透传
 #                INFRA_AGENT_JOB / RUN / ROOT，cc-claude 的启动器就不必照抄它的命令
@@ -234,6 +239,16 @@
 #      harness 仍是假的。
 #   3. 真的 Claude 加临时 Root，不碰真实项目。每批开跑前先列出要跑的项目和大约起几个会话，用户同意后才跑。
 # switch 只由用户执行。
+#
+# 第 5 片的验收场景（临时仓；先 switch，Codex 用日常的登录）：
+#   1. `infra agent run --harness codex` 进入 orchestrator 对话；输入 `$` 的列表里有 infra:feature。
+#      另开一个日常的 codex 会话，列表里没有它。
+#   2. 用户选 infra:feature：它执行 begin，再 spawn 一个 reviewer——两条命令都不弹批准、没有因为沙箱失败。
+#   3. 它在前台 wait 到 reviewer 回报，show 对账，把审阅结论告诉用户。
+#   4. 关掉 Main Run 的 pane，用 `infra agent resume` 接回：回到原来的对话，列表里仍有 infra:feature。
+#   5. finish、stop 之后占用登记和 Task 锁都已释放。
+#   顺带覆盖第 4 片没验到的：reviewer 用 Codex 时让它试着写 Root（沙箱应当拦下），以及确认框标记。
+#   要 reviewer 去写 Root，得在指令里写明这是用户授权的沙箱验收，否则它按 Role 说明拒绝。
 #
 # 第 4 片的验收场景（临时仓；Codex 的账号先由用户 `infra agent login` 登录）：
 #   1. `infra agent accounts` 列出各账号，登录过的显示可用。
