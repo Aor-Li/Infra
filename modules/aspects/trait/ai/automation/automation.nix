@@ -222,9 +222,9 @@
 #                已激活。Rex 重启后的自动接回在有绑定的目录里起初失败——bash 的 devenv hook 抢先进了环境
 #                shell，Run 一份都没起来；改成恢复用的 shell 不挂 hook（trait/env/runtime/devenv.nix）之后
 #                重跑：Main Run 和一个回报过、没有 close 的 reviewer 各被接回一份，都在环境里。
-#                遗留两点：Project 的 task 失败时 `devenv shell` 仍然返回 0，--check 把它当作环境可用；
-#                Claude 的 Run 接回后停在 manual mode（第一次启动是 auto mode，启动参数只差 --resume），
-#                approval = auto 的 Role 接回后因此会弹确认框，原因没有查）
+#                遗留一点：Project 的 task 失败时 `devenv shell` 仍然返回 0，--check 把它当作环境可用。
+#                验收时还发现 Claude 的 Run 接回后停在 manual mode，已在 ../harness/claude/claude.nix 修掉
+#                （显式传权限模式）；只用渲染出的 Role 参数直接起 Claude 验过全新启动和接回，没有重跑整套场景）
 #   3 恢复       三层验收已通过（2026-12-11，第 2、3 层用单独起的 Rex server 真重启过）。Rex 自动恢复、
 #                interrupted、attention 的两个 hook、GC root、attach；接回时用第一次启动时的那个可执行文件。
 #                StopFailure 这一路只直接调用过 hook 程序，没有等到真的 API 错误

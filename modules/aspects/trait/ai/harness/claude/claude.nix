@@ -153,9 +153,12 @@
             "--append-system-prompt-file"
             "${prompt}"
           ]
-          ++ lib.optionals (role.approval == "ask") [
+          # auto 也显式写出，不靠默认：全新启动时 Claude 自己就进 auto mode，但会话里记下的是 default，
+          # --resume 按记录恢复，接回的 Run 就停在 manual mode、每条命令都弹确认框
+          # （实测 2026-12-14，Claude Code 2.1.337；带上这个参数接回就是 auto）。
+          ++ [
             "--permission-mode"
-            "manual"
+            (if role.approval == "ask" then "manual" else "auto")
           ]
           ++ lib.optionals read [
             "--disallowedTools"
