@@ -228,7 +228,15 @@
 #                探测结果见 ../harness/codex/codex.nix；程序一侧没有改动。第 3 层顺带补上了第 4 片的一项：
 #                Codex 的只读沙箱拦下了一次真实写入（Read-only file system）。仍然没验到的：Codex 上的确认框
 #                标记——reviewer 按 Role 说明拒绝申请提升权限，确认框没有出现
-#   之后         /infra:watch、fix、study
+#   之后         /infra:watch、fix、study：内容和方向等用户定；watch 还需要可靠的事件唤醒
+#   待办         不成片、彼此独立的三项：
+#                - run --delegates（规则见上面「各动作的规则」的 run）。等用户定两点：--bare 打开委派权时带不带
+#                  Playbook 插件；没有 Role 说明时模型怎么知道运行协议。另外 launch.command 现在按 Role 的
+#                  delegates 决定加不加插件，实现时要改成按 Job 的
+#                - 开发环境激活：程序一侧已做完（见上面「实现形态」），等 Env 提供激活程序后，在
+#                  trait/cli/agent/agent.nix 里把 --env-activate 传进来
+#                - ~/.local/share/infra-env/ 要不要搬到 ~/.infra/env/：搬的话每个已绑定的代码仓都要重新绑定，
+#                  等用户决定（trait/env/runtime/devenv.nix 开头）
 #   收尾         各机器都 switch 过之后删掉下面的一次性搬迁 agentStateMove；容器的 container.sh 若肯多透传
 #                INFRA_AGENT_JOB / RUN / ROOT，cc-claude 的启动器就不必照抄它的命令
 #
