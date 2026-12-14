@@ -1,6 +1,6 @@
 # 受管 Run：Role 叠加到原生 harness，由 Main Run 委派
 
-状态：设计已确认，待实现。初稿 2026-12-08，2026-12-10 修订。
+状态：已实现（第 1 到第 5 片，2026-12-14），剩余事项见 `trait/ai/automation/automation.nix` 文末的分片表。初稿 2026-12-08，2026-12-10 修订。
 
 保留原生 `claude`、`codex` 入口，另外提供 `infra agent`。`infra agent run` 在当前终端启动一个带 Role 的原生
 harness 对话（Main Run）；它用 `infra agent spawn` 把工作委派给其它 Role 的 harness 进程（Delegated Run），
