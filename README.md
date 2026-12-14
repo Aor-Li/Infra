@@ -35,8 +35,7 @@ modules/
 | [Kumeyuri](modules/aspects/entity/hosts/Kumeyuri/default.nix) | aarch64-darwin | none | laptop | darwin | aerospace + app |
 | [Kuregumo](modules/aspects/entity/hosts/Kuregumo/default.nix) | aarch64-linux | vm | laptop | nixos | desktop + app |
 | [Tobimune](modules/aspects/entity/hosts/Tobimune/default.nix) | x86_64-linux | none | server | nixos | desktop + app + 音频 + 蓝牙 |
-| [aor@turbo-ai](modules/aspects/entity/homes/aor@turbo-ai/default.nix) | x86_64-linux | — | standalone home | Ubuntu | Rex + infra hardware + AliCloud SSH |
-| [aor@ali-cloud](modules/aspects/entity/homes/aor@ali-cloud/default.nix) | x86_64-linux | — | standalone home | Ubuntu 24.04 | Rex |
+| [aor@turbo-ai](modules/aspects/entity/homes/aor@turbo-ai/default.nix) | x86_64-linux | — | standalone home | Ubuntu | Rex + infra hardware |
 
 ## Tailscale 私有网络
 
@@ -53,7 +52,6 @@ iPhone（Rex app 的 SSH 公钥与网关上的转发服务）记录在
 # 首次激活一台机器 / 一个 home
 ./scripts/bootstrap.sh Enten          # nixos-rebuild（home-manager 随系统一起激活）
 ./scripts/bootstrap.sh aor@turbo-ai   # Turbo AI 的 home-manager 配置
-./scripts/bootstrap.sh aor@ali-cloud  # 阿里云的 home-manager 配置
 
 # 修改 flake 依赖后，重新生成根 flake.nix
 nix run .#write-flake

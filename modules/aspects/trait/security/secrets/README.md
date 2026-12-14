@@ -42,8 +42,7 @@ sops.secrets.anthropic_auth_token = { };
 
 ## 待办
 
-- SSH 目标 [AliCloud](../../../entity/homes/aor@ali-cloud/ssh.nix) 和
-  [TurboAI](../../../entity/homes/aor@turbo-ai/ssh.nix) 的地址与私钥随 entity 分发。
+- SSH 目标 [TurboAI](../../../entity/homes/aor@turbo-ai/ssh.nix) 的地址与私钥随 entity 分发。
   `entity/users/aor/secrets.yaml` 保留 Clash 订阅清单；hosts 下还没有 secrets.yaml。
 - [`ai/harness/claude`](../../ai/harness/claude/claude.nix) 的 provider 认证（`ANTHROPIC_AUTH_TOKEN`）
   待接 sops。

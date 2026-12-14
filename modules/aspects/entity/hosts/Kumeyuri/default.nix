@@ -20,11 +20,6 @@
         localPort = 17297;
         remoteSocket = "/run/user/9461/rex/server.sock";
       };
-      # aor@ali-cloud
-      AliCloud = {
-        localPort = 17298;
-        remoteSocket = "/run/user/1000/rex/server.sock";
-      };
     };
   };
 
@@ -41,7 +36,6 @@
     den.aspects.service.remote.rustdesk
     den.aspects.app.remote.moonlight
     den.aspects."aor@turbo-ai".provides.ssh
-    den.aspects."aor@ali-cloud".provides.ssh
     den.aspects.Tobimune.provides.ssh
     den.aspects.dev.shell.multiplexer.rex
   ];

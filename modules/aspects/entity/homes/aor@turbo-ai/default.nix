@@ -8,7 +8,7 @@
 #
 # settings 必须填在实体路径 den.homes.… 上，而不是 den.aspects."aor@turbo-ai".settings
 # （那只是声明槽，见 meta/aspect-settings/_lib/lint.nix）。
-{ den, lib, ... }:
+{ den, ... }:
 {
   den.homes.x86_64-linux."aor@turbo-ai" = {
     email = "liyifeng@philoai.com";
@@ -44,8 +44,6 @@
   };
 
   den.aspects."aor@turbo-ai".includes = [
-    # 本机需要访问的 SSH 目标；连接配置和 PEM 随目标一起分发。
-    den.aspects."aor@ali-cloud".provides.ssh
     # 常驻个人 Rex server，Mac 端经 SSH 隧道连入（见 multiplexer/rex.nix）
     den.aspects.dev.shell.multiplexer.rex
   ];
