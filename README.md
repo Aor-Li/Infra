@@ -49,9 +49,10 @@ iPhone（Rex app 的 SSH 公钥与网关上的转发服务）记录在
 ## 常用命令
 
 ```console
-# 首次激活一台机器 / 一个 home
-./scripts/bootstrap.sh Enten          # nixos-rebuild（home-manager 随系统一起激活）
-./scripts/bootstrap.sh aor@turbo-ai   # Turbo AI 的 home-manager 配置
+# 把一个 entity 部署到一台新机器（流程见 modules/aspects/trait/cli/entity/entity.nix）
+nix run github:Aor-Li/Infra#deploy -- Enten      # 在目标机器上运行；nix 还没启用 flakes 时用下一行
+./scripts/bootstrap.sh aor@turbo-ai              # 同上，先注入 nix 设置再转调
+infra entity deploy aor@turbo-ai <ssh 目标>      # 从已部署的机器经 ssh 发起
 
 # 修改 flake 依赖后，重新生成根 flake.nix
 nix run .#write-flake

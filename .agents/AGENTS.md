@@ -21,7 +21,8 @@ modules/
 ```
 
 **仓库根目录只放**：flake 入口（`flake.nix`、`flake.lock`）、`modules/`、`README.md`、`AGENTS.md`、
-`scripts/`（仅限 nix 可用之前要运行的引导脚本）、`docs/adr/`。其余一律进 `modules/` 并找到 owner。
+`scripts/`（仅限 nix 可用之前要运行的引导脚本：只做 nix 能用之前必须做的检查与设置注入，然后转调
+flake 应用，流程本身在 `trait/cli/entity/`）、`docs/adr/`。其余一律进 `modules/` 并找到 owner。
 说明性文字以注释形式写在最深的相关 `.nix` 文件里，不新建 README，局部术语也定义在那里，不建全局术语表；
 需要独立版本的依赖声明为额外的 flake input，不构成放在 `modules/` 之外的理由。
 
@@ -188,7 +189,8 @@ trait/
     ├── hardware/               计算集群的硬件状态
     ├── env/                    把代码仓绑定到 Project
     ├── repo/                   托管仓的查看、同步、补齐与登记表；按 bare 布局克隆代码仓
-    └── agent/                  受管 Run 的启动、委派与查看
+    ├── agent/                  受管 Run 的启动、委派与查看
+    └── entity/                 把一个 entity 部署到一台机器上；流程程序同时是 flake 应用 `deploy`
 ```
 
 几处易混边界：
@@ -455,7 +457,7 @@ trait/<能力>               让能力成立的程序留在这里，经选项 ao
   公开的控制接口。进了 `infra` 的命令不再以别的名字放在 PATH 上。
 - **能力与控制的分界**：没有 `cli` 的机器也必须能做到的动作（clash 的配置收敛、Env 的绑定、常驻仓的
   补齐）留在能力 trait，`cli` 只用一行动作转调；在能力之上查看、选择、调优的动作在 `cli/<领域>/` 实现。不依赖其他
-  trait 的定制能力（`hardware`）整个住在 `cli` 里。
+  trait 的定制能力（`hardware`、`entity`）整个住在 `cli` 里。
 - **控制接口是有类型的值**：能力 trait 声明 `aor.control.<能力>`（`nullOr`，默认 `null`），字段就是它
   对 `cli` 承诺的全部。同一事实两边都要用时只在能力 trait 定义一次，经接口传过去。
 - **领域不从 aspect 路径推导**：它是面向使用者的分类，名字跟随仓库术语而不是实现工具（`env` 而不是

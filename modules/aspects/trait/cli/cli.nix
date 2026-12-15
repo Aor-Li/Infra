@@ -41,6 +41,7 @@
       den.aspects.cli.env
       den.aspects.cli.repo
       den.aspects.cli.agent
+      den.aspects.cli.entity
     ];
 
     homeManager =
