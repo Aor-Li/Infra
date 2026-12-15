@@ -278,12 +278,25 @@
 #                替用户建 worktree 的显式入口（2026-12-15 定为要做，未排片）：例如 `run --worktree <分支>`，程序
 #                建 worktree 再以它为 Root 启动 Job；不带参数时行为不变，Root 的定义不动。要定的：worktree
 #                放哪（不能在已有的 Root 之内）、谁清理、bare 布局与一般的仓各怎么放
+#                项目范围（2026-12-15 定为暂不建）：Root 之上、同一个代码仓的各个工作区共用的那一层，定义为 git
+#                公共目录（`git rev-parse --git-common-dir`）对应的项目，bare 布局和一般的仓加手动 worktree
+#                因此是同一个定义。Root 仍然是工作区，Root 的规则不变。暂不建的原因：现在记在 Root 上的内容
+#                （占用登记、名额、锁、版本标识、干净检查、HEAD 对比、Job 记录）都只属于一个工作区，Job 编号和
+#                Root 索引已经在本机状态目录；分支之间的依赖是 git 自己的事实，跨 Root 的 Job 协调是另一项
+#                功能。等有使用者时再定存放位置，届时要满足：不叫 .infra-agent（嵌套检查靠这个名字向上找）；
+#                它在所有 Root 之外，各 harness 的沙箱要单独放行这一个目录，不能放开整个顶层（兄弟工作区都在
+#                里面）；只放只追加、写完不改的内容，可变的共享状态会成为跨版本必须稳定的约定，还要多一把锁
 #   待办         ~/.local/share/infra-env/ 要不要搬到 ~/.infra/env/：搬的话每个已绑定的代码仓都要重新绑定，
 #                等用户决定（trait/env/runtime/devenv.nix 开头）。
 #                bare 布局的仓怎么用 Env：现在的 `infra env bind` 是按一般的仓设计的，开发环境、配置和缓存
 #                跟代码版本有关，不能直接在 worktree 之间共用。等有 bare 布局的仓需要 Env 时再分析。
 #                在 bare 布局的顶层目录（不是工作区）启动带 Role 的 Job 应当拒绝：那里一旦有了 .infra-agent/，
 #                下面每个 worktree 都成了嵌套的 Root
+#                worktree 删除后 Job 记录丢失：.infra-agent/ 经 info/exclude 忽略，`git worktree remove` 不报错，
+#                连同里面的 spec、issues、证据一起删掉（git 2.56.1 实测），本机登记里留下指向不存在目录的 Job。
+#                bare 布局的 worktree 合并后就删，所以这是两种布局之间实际的差异；一般的仓没有这个问题。
+#                候选做法是 stop 之后把记录归档到项目范围（见「之后」），它也是项目范围的第一个候选使用者。
+#                上面 bare 布局的 Env 是同一个形状的问题（绑定属于项目，缓存属于工作区），到时一起定
 #   收尾         各机器都 switch 过之后删掉下面的一次性搬迁 agentStateMove；容器的 container.sh 若肯多透传
 #                INFRA_AGENT_JOB / RUN / ROOT，cc-claude 的启动器就不必照抄它的命令
 #
