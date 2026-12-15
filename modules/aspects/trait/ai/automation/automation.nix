@@ -1,7 +1,7 @@
 # 关掉它你会失去：受管 Run——`infra agent` 背后的程序 agentctl、Playbook 与运行协议。
 #
 # 状态：第 1 片（只读贯通）到第 5 片（Codex 当 Main Run）已实现并验收；其余按文末的分片进行。为什么这样设计、否掉了哪些方案见 docs/adr/0003-managed-agent-execution.md。
-# 2026-12-15 定下一次修订（流程改由 Role 组织、委派放开深度），同日按一轮外部审阅调整，尚未实现：下面各节
+# 2026-12-15 定下一次修订（流程改由 Role 组织、委派放开深度），同日按两轮外部审阅调整，尚未实现：下面各节
 # 仍然描述现有代码的行为，修订后的规则写在文末「修订」一段，第 5b 到第 8 片各自实现时再把对应的小节改过去。
 #
 # ── 术语 ──────────────────────────────────────────────────────────────────────────────────────
@@ -244,25 +244,30 @@
 #                探测结果见 ../harness/codex/codex.nix；程序一侧没有改动。第 3 层顺带补上了第 4 片的一项：
 #                Codex 的只读沙箱拦下了一次真实写入（Read-only file system）。仍然没验到的：Codex 上的确认框
 #                标记——reviewer 按 Role 说明拒绝申请提升权限，确认框没有出现
-#   5b 版本固定  未开始。规则见下面「修订」的「版本」。Job 记下启动时的程序并持有 GC root；`infra agent` 把对
-#                别的版本的 Job 的动作转交给它记的程序；upgrade（这一片没有任何转换，只有拒绝的路径）；没有
-#                记程序的旧 Job 只允许 show 和 stop。要先于第 6 片交付并在各机器 switch 一次，之后启动的 Job
-#                才带版本
-#   6 协议与 Role  未开始。规则见下面的「修订」。Main Run 的 runs/r1/；运行协议拆成两半并各自送达，向下的一半
-#                写成与 harness 无关、各 harness 各补一段；三个 Role 的说明只留职责；新增 feature；去掉
-#                Playbook（playbook/、两个 harness 的 Playbook 插件、harness 表的 plugin 字段、launch.command
-#                里加插件的一段；Codex 的 managed-run hook 插件保留）和 Task（begin、finish、task.json、
-#                tasks.py）；名额检查、pause、unpause；show 改成纯查看；只读不能委派的求值期检查。
+#   5b 版本固定  未开始。规则见下面「修订」的「版本」。带 Role 的 run 启动时就在 Root 下写 Job 摘要和版本标识
+#                （记录目录、嵌套检查、info/exclude 随之从第 6 片提前到这里）；不随版本变化的入口，`infra agent`
+#                把不认识的动作也交给它；一个 Root 同一时间只属于一个版本；GC root 先建成功再启动；upgrade
+#                （这一片没有任何转换，只有拒绝的路径）；Job 编号同时查 Root。各机器第一次 switch 到这一片
+#                之前把本机的 Job 都 stop 掉；之后启动的 Job 才带版本
+#   6 协议与 Role  未开始。规则见下面的「修订」。Main Run 以 runs/r1/ 为 Run 目录；运行协议拆成两半并各自送达，
+#                向下的一半写成与 harness 无关、各 harness 各补一段；三个 Role 的说明只留职责；新增 feature；
+#                去掉 Playbook（playbook/、两个 harness 的 Playbook 插件、harness 表的 plugin 字段、
+#                launch.command 里加插件的一段；Codex 的 managed-run hook 插件保留）和 Task（begin、finish、
+#                task.json、tasks.py）；名额（状态移到 Root 的 Job 摘要、锁内检查）、pause、unpause，以及所有
+#                取得占用登记的入口对 Job 状态的复核；show 改成纯查看，resume 自己对账，wait 补归属主机
+#                检查；只读不能委派的求值期检查。
 #                同步改：仓库 AGENTS.md 里提到 Playbook 的两处、trait/cli/agent 的动作表和帮助、Codex 的放行
 #                规则（去掉 begin、finish，加上 pause、unpause）。做完之后深度仍是 1：feature 只能直接启动，
 #                orchestrator 的委派权里先不加它
 #   7 委派树     未开始。Run 记录加上级和委派权；调用者判断从「是不是 Main Run」改为父子；兄弟互斥按子树算；
-#                只有 running 的父 Run 能激活孩子；写的 Role 的 report 拿 Root 的锁并做子树检查；close 的子树
-#                检查与自下而上的强制关闭；深度护栏；show 显示树；attention 只由 Main Run 消费；账号和 harness
-#                的「Delegated Run 能不能委派」；恢复的协议补充；最后才给 orchestrator 的委派权加上 feature
+#                只有 running 的父 Run 能激活孩子；带委派权的 Run 回报时拿 Root 的锁并做子树检查（没有委派权
+#                的回报路径不变）；close 的子树检查，强制关闭先封住这一支、核实 Rex 的结果再释放占用；深度
+#                护栏；show 显示树；attention 只由 Main Run 消费；账号和 harness 的「Delegated Run 能不能
+#                委派」；恢复的协议补充。先用验收专用的 Role 表把树跑通，最后才给 orchestrator 的委派权加上
+#                feature
 #   8 Codex 中间层  未开始。实测 Codex 当中间层，允许按结果修实现，通过后打开它的字段。要确认的：沙箱里的
-#                spawn 靠放行规则是否照常工作（规则对所有 Codex 会话生效，推断可以，没有跑过）、report 在
-#                Workdir 不是 Root 时能否写到 Root 下的记录和锁、前台 wait 套两层是否可行
+#                spawn 靠放行规则是否照常工作（规则对所有 Codex 会话生效，推断可以，没有跑过）、带委派权的
+#                report 在沙箱里能否拿到 Root 的锁、前台 wait 套两层是否可行
 #   之后         fix、study、watch 这几个流程 Role：内容和方向等用户定；watch 还需要可靠的事件唤醒。
 #                attention 直接通知用户的渠道（桌面通知或 Rex 提示），不依赖 Main Run 正在 wait。
 #                原地换 Role（同一段对话重启后换成流程 Role）：要先实测换掉系统提示之后的行为。
@@ -277,16 +282,17 @@
 #   收尾         各机器都 switch 过之后删掉下面的一次性搬迁 agentStateMove；容器的 container.sh 若肯多透传
 #                INFRA_AGENT_JOB / RUN / ROOT，cc-claude 的启动器就不必照抄它的命令
 #
-# ── 修订（2026-12-15 定，同日按一轮外部审阅调整；尚未实现；取舍见 ADR 0003 里标「修订」的条目）────────
+# ── 修订（2026-12-15 定，同日按两轮外部审阅调整；尚未实现；取舍见 ADR 0003 里标「修订」的条目）────────
 #
 # 委派权只由 Role 的 delegates 决定，命令行不能调整。--bare 不带 Role、没有委派权、不注入任何文字。
 # 流程由 Role 组织：流程 Role 就是一个有委派权、说明里写了步骤的 Role，程序不区分它和别的 Role，术语表里
 # 不为它加词。Playbook 和 Task 两个术语删掉；「流程的一次执行」就是流程 Role 的一个 Run：Run 启动即开始，
-# report 即结束。任何 Role 都可以用 `run --role` 直接启动，也可以被委派，程序不限制位置。
+# 被委派的以 done / failed 的回报结束，直接启动的以向用户交付结束。任何 Role 都可以用 `run --role` 直接启动，也可以被委派，程序不限制位置。
 #
 # Main Run 和子 Run 同构：带 Role 的 run 启动时就在 Root 下建 Job 的记录目录和 runs/r1/（嵌套检查、info/exclude
 # 一并做），r1 是 Main Run 的 Run 目录。只读的 Role 直接启动时以它为启动目录，和被委派时一样只能写这一个
 # 目录。处在别的 Root 之内时，带 Role 的 run 被拒绝。--bare 仍然不往 Root 写，嵌套只提示。
+# r1 不按子 Run 处理：没有轮次，不持有占用登记，不计入存活数量的护栏，不走子 Run 的回收。
 # 完成的含义随位置：Main Run 向用户交付，不 report；子 Run 的 done / failed 结束这一轮，blocked 保留这一轮。
 #
 # 运行协议按方向分成两半，各自跟着决定它的东西走：
@@ -315,16 +321,35 @@
 #
 # 一个 Root 最多一个执行中的非只读 Job（Task 锁去掉之后，跨 Job 的保护就是这一条）：
 #   非只读    Main Run 的 Role 有写权限。只读 Role 的 Job 和 --bare 不占名额，也不受这条限制。
-#   执行中    既没有 paused 也没有 stopped；Main Run 的进程不在了仍然算。状态写在 Root 下的 Job 记录里，
-#             别的主机启动的 Job 同样占名额。
+#   执行中    既没有 paused 也没有 stopped；Main Run 的进程不在了仍然算。别的主机启动的 Job 同样占名额。
+#   状态      active / paused / stopped 只以 Root 下的 Job 摘要为准，在 Root 的锁内检查并写入。本机登记只放
+#             进程号、会话编号这类本机才有意义的东西——hook 和启动都会把它整份重写。只有归属主机能改状态，
+#             别的主机只指出该去哪台机器。run 取得名额之后启动失败，把名额放掉。
 #   检查      run 和 unpause 在名额被占时拒绝，指出是哪个 Job、什么 Role、哪台主机，并给出 pause 和 stop
 #             的命令（别的主机上的指出归属主机）。不占名额的 run 只列出这个 Root 下已有的 Job，照常启动。
-#   pause     用户和该 Job 的 Main Run 都能调用。这个 Job 还有 Run 持有占用登记时拒绝并列出，不设 --force。
-#             暂停期间它的 spawn 和 send 被拒绝；Main Run 自己不改项目文件只靠协议。由别处调用而 Main Run
-#             的 pane 还活着时，程序往里发一句说明。paused 不随进程变化：Rex 重启接回之后仍是 paused。
-#   unpause   调用者同 pause，做和 run 相同的名额检查。resume 保持原义（把进程接回来），不兼任取消暂停。
-# 典型用法：Job1 做到一半 pause → 同一个 Root 里 run 出 Job2 修它依赖的问题 → Job2 stop 或 pause →
-# Job1 unpause，按向下协议对账：HEAD 已被 Job2 推进，此前的审阅标为过期。
+#   pause     用户和该 Job 的 Main Run 都能调用，Main Run 的进程不在时也可以。两个前提，不满足就拒绝，不设
+#             --force：没有 Run 持有占用登记（列出是哪几支挡着，逐支 close）；工作区干净（判据同委派写之前
+#             的检查，提示先提交或 stash）。同时记下各仓的 HEAD。
+#             暂停期间这个 Job 的 spawn 和 send 被拒绝；需要取得占用登记的接回也被拒绝，pane 里留一句
+#             「unpause 之后再 resume」，之后要手动接回或 close 重新委派（Rex 对一条恢复记录只试一次）。
+#             不需要占用的接回照常：回报过的 Run、Main Run 本身，状态不变。
+#             Main Run 自己不改项目文件只靠协议：pause 的输出写明「继续之前不要再改项目文件」，由别处调用
+#             而它的 pane 还活着时把这句话发进去——这不代表它正在执行的命令已经停下。说明随动作送达，所以
+#             没有委派权的写 Role（直接启动的 implementer）也收得到。
+#             paused 不随进程变化：Rex 重启接回之后仍是 paused。
+#   unpause   调用者同 pause，做和 run 相同的名额检查；输出暂停期间各仓 HEAD 的变化并要求先核对。它和 resume
+#             没有先后要求：Main Run 不在时 unpause 只改状态、占上名额；resume 一个 paused 的 Job 把对话接回、
+#             仍是 paused，并提示继续工作前执行 unpause。resume 保持原义（把进程接回来），不兼任取消暂停；
+#             stopped 的拒绝；不带编号而候选不止一个时要求给出编号。
+#   unlock    归属主机离线时它的 Job 一直占着名额，别的主机改不了。出口是 unlock：把将要释放名额的 Job 明确
+#             列出来再确认，不在清占用登记时顺带放掉。
+#   并存      只读的 Job 和执行中的写 Job 并存时，它的审阅标注「期间同一个 Root 有执行中的写 Job」：写的一方
+#             改了文件还没提交时，HEAD 和轮次都看不出来。
+#   范围      这条保证的是受管控制动作的名额，和程序观察到的仓库变化。--bare 默认有写权限却不占名额，和日常
+#             的 claude、codex 一样，它的写入归不到任何 Job。
+# 典型用法：Job1 做到一半，提交或 stash 后 pause → 同一个 Root 里 run 出 Job2 修它依赖的问题 → Job2 stop 或
+# pause → Job1 unpause，按输出核对：HEAD 已被 Job2 推进，此前的审阅标为过期。历史回报不改写，Job1 暂停前的
+# 回报记的仍是当时那一轮的 HEAD 变化。
 # 同时进行的并行开发仍然用各自的 worktree，每个是一个 Root。
 #
 # 委派是一棵树，根是 Main Run：
@@ -333,21 +358,27 @@
 #             仍然挡住冲突的兄弟。父 Run 自己的写入不走登记，只靠向下协议。干净检查沿用。
 #             一个 Run 的回报对它整棵子树负责：记录的 HEAD 变化包含子树里所有提交，要看哪一层改了什么得
 #             逐层 show。Main Run 自己的提交不经过登记，从 HEAD 对比里分不出来。
-#   激活      只有 running 的父 Run 能 spawn 或 send（Main Run 则要求 Job 没有 paused、stopped），在 Root 的
-#             锁内复核。回报过的、blocked、interrupted、exited 的都拒绝：要它继续，由它的上级 send。
+#   激活      只有 running 的父 Run 能 spawn 或 send（Main Run 则要求 Job 是 active），在 Root 的锁内复核。
+#             回报过的、blocked、interrupted、exited 的都拒绝：要它继续，由它的上级 send。
+#             所有会取得占用登记的入口都做这个复核，连同 Job 的状态一起：第一次进入 pane、接回 exited 的
+#             Run、新一轮的 send、延迟完成的 spawn。
 #             委派权记在 Run 自己的记录里，和它的提示词在同一时刻取值。
 #   指令      send、close、wait 的对象只能是自己直接委派出来的 Run。用户可以 attach 到任何一层的 pane、
 #             stop --force 终止整个 Job；用户对深层 Run 的 send 同样受「激活」约束。
 #             list 照旧列 Job；show 谁都能看整棵树，不带参数时是调用者所在的 Job。
-#   show      只读记录，不对账、不写任何文件，所以只读的 Run 和别的主机都能用。进程已经不在而尚未对账的
-#             Run 显示为「进程已不在，尚未对账」；有效的占用登记、审阅是否过期都现场算出。落盘的对账留给
-#             归属主机上的控制动作（spawn、send、wait、close、stop、pause、unpause），journal 里的事件因此
-#             可能晚到下一个控制动作。
-#   回报      下面还有 Run 持有占用登记时，report done / failed 被拒绝，blocked 允许。写的 Role 的 report 在
-#             Root 的锁内做这个检查并改状态，和「激活」互斥；只读的 Role 没有孩子，report 照旧不拿锁、只写
-#             自己的 Run 目录。
-#   回收      close 一个下面还有活着的子 Run 的 Run：拒绝并列出，--force 才连同子树关掉。强制关闭先挡住
-#             这一支的新委派，再从叶子往上关；某一个关不掉时保留它和祖先的占用登记，可以重试。
+#   show      只读记录：不对账、不写任何文件、不开写锁，所以只读的 Run 和别的主机都能用。有效的占用登记、
+#             审阅是否过期都现场算出。能可靠看到归属主机进程时，进程已经不在而尚未对账的 Run 显示为
+#             「进程已不在，尚未对账」；别的主机和容器里显示记录里的状态并注明「存活未核实」。
+#             落盘的对账留给归属主机上的控制动作（spawn、send、wait、close、stop、pause、unpause、resume），
+#             这些动作都检查归属主机；journal 里的事件因此可能晚到下一个控制动作。resume 自己对账，不依赖
+#             先执行 show。
+#   回报      下面还有 Run 持有占用登记时，report done / failed 被拒绝，blocked 允许。带委派权的 Run 回报时
+#             在 Root 的锁内做这个检查并改状态，和「激活」互斥；没有委派权的 Run（只读的 Role、implementer）
+#             没有孩子，回报照旧不拿锁、只写自己的 Run 目录——按 Run 记录里的委派权判断，不按读写权限。
+#   回收      close 一个下面还有活着的子 Run 的 Run：拒绝并列出，--force 才连同子树关掉。强制关闭先在锁内
+#             封住这一支（正在开标签页、接回、投递的都算），再从叶子往上关，核实 Rex 的结果之后才释放占用
+#             登记；某一个关不掉时保留它和祖先的登记，可以重试。pane 已经不存在、登记了但标签页还没开出来，
+#             都按已经关掉处理。
 #   护栏      同时存活 6、累计委派 30 按整个 Job 算，覆盖整棵树；一个 Run 的轮次 5 不变。这三个可以越过：
 #             中间层触发时按 blocked 向上回报，逐层传到 Main Run 由它问用户；同意后用 send 把答复逐层传回
 #             去，由原来那个 Run 带 --over-limit 重试。同意经过几层转述，程序仍然无法验证。
@@ -355,9 +386,10 @@
 #             谁能委派谁可以成环，不在求值期禁止，碰到深度上限就说明在绕圈。要更深的链改 settings。
 #   attention 状态变化：每一层的 wait 都只对调用者指定的、自己直接委派的 Run 返回。attention：只有 Main Run
 #             的 wait 扫整个 Job 的所有 Run（不管参数列的是谁），以 attention 返回并指出实际的 Run 和 pane；
-#             中间层的 wait 不看标记。「提示过哪一次」记在 Main Run 的 Run 目录，按 Run 和标记出现的时刻
-#             去重；子 Run 的 attention.json 只由它自己的 hook 写。show 始终显示当前的标记。
-#             只保证 Main Run 正在 wait 时送达。
+#             中间层的 wait 不看标记。「提示过哪一次」原子地记在 Main Run 的 Run 目录，按 Run 和标记出现的
+#             时刻去重，同一个 Main Run 的两个 wait 也只报一次；同一次停顿里 hook 重复触发时保留原来的时刻。
+#             wait 不写子 Run 的 attention.json：它由那个 Run 的 hook 写，程序只在 Run 的状态变化时清掉。
+#             show 始终显示当前的标记。只保证 Main Run 正在 wait 时送达。
 #   环境      Role 能委派不等于这次启动的环境能委派。账号和 harness 各有一个字段声明「它的 Delegated Run
 #             能不能委派」；spawn 一个带委派权的 Role 到声明为否的环境时拒绝并说明。cc-claude 为否（容器里
 #             看不到宿主机的进程，一对账就会把还在跑的孩子记成 exited）；Codex 先为否，第 8 片实测通过后
@@ -368,68 +400,103 @@
 #             委派；已经提交的成果留在仓里，从 HEAD 对比里看得到。
 #   布局      每个 Run 一个标签页，名字仍是「Role·票据或简短说明」，不加层级前缀。分屏推迟，见「之后」。
 #
-# 版本：Job 按启动时的版本做完，switch 不影响进行中的 Job。
-#   固定      run 时把当时的程序（agentctl 连同它的 harness 表）的 store 路径记进 Job 记录并持有 GC root，
-#             stop 时释放。之后对这个 Job 的每个动作，`infra agent` 先看它记的程序，和自己不同就把调用原样
-#             转交过去。旧 Job 的记录只由旧程序读写；新程序对别的版本的 Job 只认两个字段——编号和程序路径，
-#             这是唯一要保持稳定的约定。「启动和 resume 一律用当前 generation 重新渲染」随之作废。
-#   名额      名额检查要读别的版本的 Job 的状态和 Role 权限：这两项连同上面两个字段一起保持稳定。
-#   upgrade   只能由用户执行：把 Job 改记成当前版本，各 Run 在下一次接回时用上新的 Role。需要从旧格式到
-#             新格式的转换，哪次改动想支持就哪次写；没有的，upgrade 拒绝并说明这个 Job 只能按原版本做完。
-#             show 标出版本不是当前的 Job 以及能否 upgrade。
-#   不跟 Job 走的  装在用户配置目录里的东西 switch 时就换成新的：Codex 的放行规则和 hook 插件
-#             （../harness/codex/codex.nix）。动作表有增删的那次升级，旧版本的 Codex Run 会遇到弹批准。
-#   之前的 Job  版本固定交付之前启动的 Job 没有记程序：只允许 show 和 stop，其余拒绝并说明「stop 之后重新
-#             run」；stop 顺手清掉旧的 Task 锁文件。
+# 版本：switch 不打断进行中的 Job；一个 Root 同一时间只属于一个版本。
+#   版本      程序（agentctl 连同它的 harness 表）的一次构建。和它无关的 switch 不产生新版本。
+#   记在 Root  Root 下第一个带 Role 的 Job 启动时写下版本标识；Root 下没有未 stop 的 Job 时清掉，下一个 Job
+#             用当前版本。Root 里只写标识，不写程序路径：标识对应哪个程序，查本机状态目录里的 GC root——
+#             共享目录里的文件不能决定本机执行什么。Job 记录里另记一份启动时的版本，每次 upgrade 追加一条，
+#             只供排查，不参与判断。
+#   入口      `infra agent` 对不认识的动作不直接拒绝，和别的动作一样交给一个不随版本变化的入口：从环境
+#             变量、Job 编号或当前目录找到 Root，读它的版本，把整条命令原样交给那个版本的程序。入口不解析
+#             动作的参数，所以旧版本才有的动作照样到得了旧程序。转交时环境是干净的：harness 表由被转交的
+#             程序自己决定，不继承调用方的（测试用的覆盖变量单独起名）；开发环境的激活程序用 Job 启动时
+#             记下的那个。run / resume 留在原地当父进程、report 的标准输入，都原样保留。
+#   单一版本  Root 上还有别的版本、没有 stop 的 Job 时，程序拒绝在这里启动 Job，也不读写这个 Root 一层的共享
+#             文件（占用登记、锁）；看不懂的记录一律不清理。要在这里开新 Job：把旧的做完、stop，或者
+#             upgrade。「启动和 resume 一律用当前 generation 重新渲染」随之作废。
+#   GC root   先建成功再启动 Job，失败就中止。范围是程序本身和启动时传入的激活程序；Root 下最后一个未 stop
+#             的 Job 结束时释放。
+#   upgrade   只能由用户执行，对象是 Root：这个 Root 下所有未 stop 的 Job 一起换到当前版本，各 Run 在下一次
+#             接回时用上新的 Role。由当前版本的入口处理，转换是新版本提供的：哪次改动想支持就哪次写；没有
+#             的，upgrade 拒绝并说明只能按原版本做完，版本、GC root、记录都不变。show 标出版本不是当前的
+#             Root 以及能否 upgrade。
+#   摘要      跨版本唯一要保持稳定的约定是 Root 下的 Job 摘要：编号、Root、归属主机、Role 及其读写权限、
+#             状态、版本标识、创建时刻。已经 stop 的旧版本 Job（程序可能已被回收）和别的主机上不同版本的
+#             Job，show 只显示摘要和记录目录的路径。Job 编号分配时同时查本机登记和 Root，两台主机不会撞号。
+#   不固定    随当前部署变化、不跟 Job 走的：harness 的可执行文件（记的是 PATH 上的入口）、装在用户配置目录
+#             里的 Codex 放行规则和 hook 插件（../harness/codex/codex.nix）、Rex 的信任规则、登录 shell 里的
+#             `infra`、账号目录与凭据、cc-claude 的容器部署。
+#   之前的 Job  第 5b 片之前启动的 Job 没有版本，没委派过的在 Root 上也没有痕迹，所以各机器第一次 switch 到
+#             第 5b 片之前把本机的 Job 都 stop 掉。漏掉的只允许 show 和 stop（stop 支持 --force，只清它
+#             自己持有的 Task 锁），其余拒绝并说明「stop 之后重新 run」。识别靠格式标识，不靠有没有 program
+#             字段——它已经被 harness 的路径占用。
 #
 # 第 5b 片的验收场景（临时仓，前两层为主）：
-#   1. run 启动的 Job 记录里有程序路径，GC root 指向它；stop 之后 root 已删除。
-#   2. 换上另一份程序（模拟 switch）：对这个 Job 的 show、spawn、report、resume 都由原来那份执行，新 run 出来
-#      的 Job 用新的。Rex 重启后的自动接回同样走原来那份。
-#   3. 造一个没有程序路径的 Job（第 5 片的格式，带子 Run 和 Task 锁）：show 能看，stop 能结束并清掉 Task 锁，
-#      resume、spawn、send、report 被拒绝且提示正确。
-#   4. upgrade：没有转换时拒绝并说明；受管 Run 内调用被拒绝。
+#   1. run 之后 Root 下有 Job 摘要和版本标识，本机有对应的 GC root；让 GC root 建立失败：run 中止，Root 上
+#      不留痕迹。Root 下最后一个 Job stop 之后，标识和 root 都已清掉。
+#   2. 换上另一份真实的 `infra`（不只是换 Python 包），它的动作表里少一个动作：旧 Root 下的 show、spawn、
+#      report 和那个被去掉的动作都由原来那份程序执行，读的是原来那张 harness 表。不带环境变量的 Rex 自动
+#      恢复、容器里的 report 同样走原来那份。
+#   3. 旧版本的 Job 未 stop 时，在这个 Root 用新版本 run 被拒绝，另一个没有 Job 的 Root 里 run 用新版本。
+#      反过来，新版本的 Job 先在、旧程序随后在这个 Root 启动，也被拒绝。两种次序下看不懂的登记都没有被清理。
+#   4. upgrade：没有转换时拒绝并说明，之后版本、GC root、记录都没有变，旧 Job 还能继续；受管 Run 内调用
+#      被拒绝。
+#   5. 旧版本的 Job stop 之后把旧程序回收掉：show 显示摘要和记录目录的路径。别的主机名下、不同版本的 Job
+#      同样。
+#   6. 用第 5 片留下的真实记录（带子 Run 和 Task 锁）：show 能看，stop --force 能结束并只清它自己的 Task 锁，
+#      其余动作被拒绝且提示正确。
+#   7. 两个主机名在同一个 Root 上各启动 Job：编号不撞。
 #
 # 第 6 片的验收场景（临时仓）：
 #   1. `infra agent run`：系统提示里有向下协议和 harness 的补充，`/` 的列表里没有 infra:feature；begin、
-#      finish 已不存在；Root 下已有 runs/r1/。
+#      finish 已不存在；Root 下已有 runs/r1/，它不计入存活数量，也不挡 pause 和 stop。
 #   2. 它委派 reviewer：初始输入里有向上协议，reviewer 的 Role 说明里没有 report 的规则；它照常 report。
 #   3. `infra agent run --role feature`：按步骤明确目标、把 spec.md 写进 runs/r1/、实现并提交、委派 reviewer、
 #      对账。另跑一次不委派任何子 Run 的：同样落下 spec.md 并向用户交付。
 #   4. `infra agent run --bare`：没有任何注入，Root 下没有新目录，spawn 被拒绝。
 #   5. 名额：同一个 Root 里再 run 一个写的 Role 被拒绝，提示里有 pause 和 stop；第一个 pause 之后成功。
 #      第二个执行中时对第一个 unpause 被拒绝，第二个 stop 之后成功。别的主机名下的 Job 同样占名额。
-#   6. pause：有持有占用登记的子 Run 时被拒绝；暂停期间 spawn、send 被拒绝；Main Run 自己调用和用户在别处
-#      调用都可以，后者在 Main Run 的 pane 里留下一句说明；Rex 重启后仍是 paused。
-#   7. `infra agent run --role reviewer`：在 runs/r1/ 启动，让它写 Root 被沙箱拦下（指令里写明是验收）；
-#      它可以和一个执行中的写 Job 并存。
-#   8. show 纯查看：只读的 Run 里执行成功，Root 下没有任何文件变化；reviewer 回报后立刻看得到；随后两个
-#      控制动作并发对账，journal 里只补一条回报事件。
-#   9. 给一个只读的 Role 加上 delegates：求值失败并指出是哪个 Role。
+#      两个 run、或 run 和 unpause 并发：只有一个成功（在目标的共享文件系统上实际跑）。run 取得名额后启动
+#      失败：名额已放掉。一次晚到的会话编号 hook 不会把 paused 改回 active。
+#   6. pause：有持有占用登记的子 Run 时被拒绝并列出是哪几支；工作区不干净时被拒绝；暂停期间 spawn、send
+#      被拒绝；Main Run 自己调用和用户在别处调用都可以，后者在 Main Run 的 pane 里留下说明；Rex 重启后仍是
+#      paused。直接启动的 implementer（没有委派权）被暂停时同样收到说明。
+#   7. Main Run 的进程不在时：pause 一个 active 的 Job 成功；resume 一个 paused 的 Job，对话回来、仍是 paused、
+#      有提示；unpause 只改状态；两者先后都可以。resume 一个 stopped 的 Job 被拒绝。
+#   8. 先让一个写的子 Run 记为 exited，pause，另起一个 Job；这时 Rex 接回那个子 Run：被拒绝，pane 里有说明，
+#      占用登记没有变。已经回报 done 的子 Run 这时接回成功，状态不变。
+#   9. `infra agent run --role reviewer`：在 runs/r1/ 启动，让它写 Root 被沙箱拦下（指令里写明是验收）；
+#      它可以和一个执行中的写 Job 并存，它的审阅带「期间有执行中的写 Job」的标注。
+#  10. show 纯查看：只读的 Run 里执行成功，Root 下没有任何文件变化；reviewer 回报后立刻看得到；随后两个
+#      控制动作并发对账，journal 里只补一条回报事件。别的主机名下看到的是「存活未核实」。恢复分三种跑：
+#      只连续 show、不 show 直接 resume、先经控制动作落盘再 resume。别的主机上 wait 被拒绝。
+#  11. 给一个只读的 Role 加上 delegates：求值失败并指出是哪个 Role。
 #   Codex 上重跑 1 到 3，确认不带 Playbook 插件之后补充说明仍然生效、managed-run 的 hook 插件还在（会话编号
-#   照常回报）、pause 和 unpause 不弹批准。
+#   照常回报）、pause 和 unpause 不弹批准。另探明一处现有的隐患：Codex 的 implementer 在 Workdir 是 Root 的
+#   子目录时能否回报（done 和 blocked 各一次；此前只验过只读的）。
 #
-# 第 7 片的验收场景（临时仓；先用假的 harness 在前两层跑完全部，再用真的 Claude 跑 1、2、3、5、6；
-# 都通过之后才把 feature 加进 orchestrator 的委派权）：
+# 第 7 片的验收场景（临时仓；先用假的 harness 和验收专用的 Role 表在前两层跑完全部，再用真的 Claude 跑
+# 1、2、3、5、6；都通过之后才把 feature 加进 orchestrator 的委派权）：
 #   1. orchestrator 委派 feature，feature 委派 implementer：implementer 工作期间 feature 再委派写的 Run 被拒绝；
 #      orchestrator 对 implementer 执行 send 被拒绝；show 在两层都能看到整棵树。
-#   2. implementer 还没回报时 feature 执行 report done 被拒绝；implementer 回报、close 之后成功，记录的 HEAD
-#      变化包含 implementer 的提交。feature 回报 done 之后再 spawn 被拒绝；这时用户对 implementer 执行 send
-#      也被拒绝。
+#   2. implementer 还没回报时 feature 执行 report done 被拒绝；implementer 回报 done 之后成功，记录的 HEAD
+#      变化包含 implementer 的提交。这时 implementer 进程还在、没有 close：feature 再 spawn 被拒绝，用户对
+#      implementer 执行 send 也被拒绝，原因是它的父 Run 已经结束这一轮。implementer 自己的回报没有拿 Root 的锁。
 #   3. 让 implementer 停在权限确认框上：orchestrator 的 wait 以 attention 返回并指出它的 pane，feature 的 wait
-#      不返回。两层同时 wait 时同一次只报一次；标记清掉后再次出现会再报；orchestrator 在等另一个直接子 Run
-#      时仍然收到。
+#      不返回。两层同时 wait、orchestrator 自己同时开两个 wait，同一次都只报一次；同一次停顿里 hook 重复
+#      触发不会再报；标记清掉后再次出现会再报；orchestrator 在等另一个直接子 Run 时仍然收到。
 #   4. 累计委派的护栏设小：feature 的 spawn 被拒绝，它按 blocked 回报；orchestrator 转告用户，同意后 send
 #      回去，feature 带 --over-limit 重试成功。深度护栏设为 1：feature 的 spawn 被拒绝，带 --over-limit 也拒绝。
 #   5. 重启 Rex：三层都被接回；orchestrator send 让 feature 继续，feature 对账后 send 让 implementer 继续。
 #   6. 手动关掉 feature 的标签页：它记为 exited，implementer 仍在；这时 orchestrator 委派一个写的兄弟被拒绝，
-#      close 被拒绝，close --force 从 implementer 起关掉，占用登记释放。让其中一个关不掉：它和祖先的登记
-#      保留，重试成功。并发执行 spawn 和 close --force：不会留下没有上级的活 Run。
+#      close 被拒绝，close --force 从 implementer 起关掉，占用登记释放。分开跑三种情况：Rex 关闭失败（它和
+#      祖先的登记保留，重试成功）、pane 已经不存在、登记了但标签页还没开出来。并发执行 spawn 和
+#      close --force：不会留下没有上级的活 Run。
 #   7. 把 feature 委派到 cc-claude 或 Codex：被拒绝并说明原因。
 #
 # 第 8 片的验收场景（Codex 当 feature，即中间层；通过后把 Codex 的「能不能委派」改成是）：第 7 片的 1、2、5，
-# 外加两层都在前台 wait、深层的权限确认、feature 回报 blocked 之后收到 send、Workdir 不是 Root 时的回报。
-# Codex 的写权限 Delegated Run 此前没有跑过真实验收，这一片是第一次。
+# 外加两层都在前台 wait、深层的权限确认、feature 回报 blocked 之后收到 send、Workdir 不是 Root 时带委派权
+# 的回报（要拿 Root 的锁）。
 #
 # 验收分三层，越往后越贵、跑得越少：
 #   1. 标准库 unittest，放 agentctl/tests/，用假的 harness 条目和放在 PATH 最前面的假 rex 脚本；同时挂成
