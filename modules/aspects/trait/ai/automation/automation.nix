@@ -590,6 +590,28 @@
 #      的进程和 pane；容器里能回报，不对账宿主机的进程。
 #  13. 改了 meta 或回报的格式而没改协议编号：单测失败；blocked → send → done 的行为样例照常通过。
 #
+# 第 5b 片的实现顺序（依赖从下往上；每步先在 agentctl/tests/ 写测试，动手前先对照代码核实这里的说法）：
+#   1. 状态目录分层：context.py 的 state、accounts.home_dir、jobs 的登记与 gcroots 挪进 host/<主机名>/；
+#      ../harness/codex/codex.nix 的 runHookPath；agentStateMove 改成按主机搬迁。
+#   2. Job 编号：扩大空间，外层独占创建占号文件、永不删除，再避开 Root 下已有的材料目录（jobs.new_id）。
+#   3. Root 的取法与嵌套：git 仓取工作区顶层，启动目录作 Workdir——exec_main 现在把 root 同时当作 workdir、
+#      激活目录和 chdir 的目标，要拆开；bare 顶层和 .bare/ 拒绝；Root 登记处替换 records._refuse_nesting。
+#   4. Root 的布局与代：lock、current、meta/<代号>/、jobs/<job>/；协议编号常量；store 拆出「初始化可以建目录」
+#      和「更新只写已存在的代目录」；代号在启动时捕获并传到本机登记、受管环境变量和 cc-claude 的启动器；
+#      records、runs、tasks 的路径改挂到 meta 与任务材料两边，Run 目录随之拆开。
+#   5. 结构化回报：先写正文再原子发布，HEAD 快照在发布时采；一次 running 只接受一次发布；reconcile、wait、
+#      show 用同一套裁决消费。
+#   6. 各动作对「不兼容」「失效」的处理；最小只读 show；别的主机上 wait 拒绝；先判归属再探测存活（cmd_resume
+#      不带编号时现在是先 main_alive 后 owned）；list 分清本机和别处；--bare 的登记另带标记。
+#   7. 重置与接续，trait/cli/agent 的动作表和帮助同步改。
+#   8. 第一次部署的旧现场检查；旧格式的本机登记只允许 stop。
+#   9. sharedPaths 的声明与提示。
+#  10. 协议编号的样例测试（格式样例和 blocked → send → done 的行为样例）。
+# 最先写的三组测试：Root 第一次登记的竞争（停在父已登记、目录还没建）；连续两次同协议重置之后重放旧的 Rex
+# 恢复命令、旧的会话 hook、晚到的窗口编号；一次 running 里两次 report 只成功一次，以及发布与进程退出、
+# close --force 交错。场景 11 的跨节点锁要在两台机器上各起一个真实的 Lustre 客户端跑。
+# 做完之后：把「修订」里属于这一片的规则改写进上面的正文，分片表把这一行改成已完成并记下验收结果，删掉这一段。
+#
 # 第 6 片的验收场景（临时仓）：
 #   1. `infra agent run`：系统提示里有向下协议和 harness 的补充，`/` 的列表里没有 infra:feature；begin、
 #      finish 已不存在；Root 下已有 runs/r1/，它不计入存活数量，也不挡 pause 和 stop。
