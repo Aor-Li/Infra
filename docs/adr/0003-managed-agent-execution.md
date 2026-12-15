@@ -81,6 +81,9 @@ harness 对话（Main Run）；它用 `infra agent spawn` 把工作委派给其�
 - **按 git 仓互斥、由程序为每个写任务分配 worktree**（初稿）：并行度更高。但 submodule monorepo 的子仓是联合
   开发的，一个子仓的改动会影响其它子仓的测试；submodule 的多 checkout 本身也有限制。现在互斥的单位是启动
   目录（Root），并行开发沿用用户自己的 worktree。
+- **Root 一律取启动时的当前目录**（修订前）：定义最简单。但同一份检出的两个子目录会成为两个互不嵌套的
+  Root，各有名额和锁，改的是同一棵工作树。现在带 Role 的 `run` 在 git 仓里取工作区顶层作 Root，启动目录
+  留作 Workdir；要求用户先换到顶层再启动的做法没有采纳，多一步而没有换来什么。
 - **worktree 与 Job 分开登记，互斥的单位从 Root 改成工作区**（`.infra-agent/worktree/<名字>` 与
   `.infra-agent/job/<job>` 相互绑定）：一般的仓不换布局就能并行，两个 Job 也能先后用同一个 worktree。但名额、
   版本、占用登记、干净检查和 HEAD 对比都建立在「一个 Root 就是一个工作区」之上，要逐条改挂到工作区；bare

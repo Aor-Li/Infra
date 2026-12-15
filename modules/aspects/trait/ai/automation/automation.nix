@@ -245,7 +245,7 @@
 #                Codex 的只读沙箱拦下了一次真实写入（Read-only file system）。仍然没验到的：Codex 上的确认框
 #                标记——reviewer 按 Role 说明拒绝申请提升权限，确认框没有出现
 #   5b 版本固定  未开始。规则见下面「修订」的「版本」。带 Role 的 run 启动时就在 Root 下写 Job 摘要和版本标识
-#                （记录目录、嵌套检查、info/exclude 随之从第 6 片提前到这里）；不随版本变化的入口，`infra agent`
+#                （记录目录、嵌套检查、info/exclude 随之从第 6 片提前到这里）；Root 取工作区顶层，bare 顶层拒绝；不随版本变化的入口，`infra agent`
 #                把不认识的动作也交给它；一个 Root 同一时间只属于一个版本，准入锁；只读的摘要查看；GC root 先建成功再启动；upgrade
 #                （这一片没有任何转换，只有拒绝的路径）；Job 编号同时查 Root。各机器第一次 switch 到这一片
 #                之前把本机的 Job 都 stop 掉；之后启动的 Job 才带版本
@@ -290,8 +290,6 @@
 #                等用户决定（trait/env/runtime/devenv.nix 开头）。
 #                bare 布局的仓怎么用 Env：现在的 `infra env bind` 是按一般的仓设计的，开发环境、配置和缓存
 #                跟代码版本有关，不能直接在 worktree 之间共用。等有 bare 布局的仓需要 Env 时再分析。
-#                在 bare 布局的顶层目录（不是工作区）启动带 Role 的 Job 应当拒绝：那里一旦有了 .infra-agent/，
-#                下面每个 worktree 都成了嵌套的 Root
 #                worktree 删除后 Job 记录丢失：.infra-agent/ 经 info/exclude 忽略，`git worktree remove` 不报错，
 #                连同里面的 spec、issues、证据一起删掉（git 2.56.1 实测），本机登记里留下指向不存在目录的 Job。
 #                取决于 worktree 会不会被删：bare 布局的 worktree 合并后就删，一般的仓手动加的 worktree 也一样，
@@ -313,6 +311,13 @@
 # 一并做），r1 是 Main Run 的 Run 目录。只读的 Role 直接启动时以它为启动目录，和被委派时一样只能写这一个
 # 目录。处在别的 Root 之内时，带 Role 的 run 被拒绝。--bare 仍然不往 Root 写，嵌套只提示。
 # r1 不按子 Run 处理：没有轮次，不持有占用登记，不计入存活数量的护栏，不走子 Run 的回收。
+# Root 的取法（第 5b 片起；术语表里「启动 Job 时所在的目录」随之改写）：带 Role 的 run 在 git 仓里取工作区的
+# 顶层（`git rev-parse --show-toplevel`）作 Root，启动时的目录留作 Main Run 的 Workdir；不在 git 仓里的照旧取
+# 当前目录；--bare 不变。这样「一个工作区一个 Root」由程序保证：现在在同一份检出的 src/ 和 tests/ 各启动
+# 一次，得到的是两个互不嵌套的 Root，各有名额和锁，改的却是同一棵工作树，/.infra-agent/ 这条忽略规则也
+# 匹配不到它们。在已初始化的 submodule 里启动，取到的是 submodule 自己的顶层，父仓是 Root 时由嵌套检查
+# 拒绝。git 的公共目录和 bare 布局的顶层不是工作区，当场拒绝并列出已有的 worktree：那里一旦有了
+# .infra-agent/，下面每个 worktree 都成了嵌套的 Root。
 # 完成的含义随位置：Main Run 向用户交付，不 report；子 Run 的 done / failed 结束这一轮，blocked 保留这一轮。
 #
 # 运行协议按方向分成两半，各自跟着决定它的东西走：
@@ -509,6 +514,9 @@
 #      HOME 和宿主机 profile 的真实路径跑，不用宿主机的 shell 代替。
 #  11. 只读的 Job 未 stop 时，这个 Root 上新版本的 run 被拒绝并指出是它；--bare 的 Job 不影响，它 stop 时
 #      Root 下没有任何文件变化。
+#  12. Root 的取法：在同一份检出的两个兄弟子目录各 run 一次，得到同一个 Root，记录在检出顶层，Main Run 的
+#      Workdir 是各自的子目录。bare 布局的顶层和 .bare/ 里 run 被拒绝、不留下任何文件，随后两个 worktree
+#      各自 run 成功。不在 git 仓里的目录照旧。
 #
 # 第 6 片的验收场景（临时仓）：
 #   1. `infra agent run`：系统提示里有向下协议和 harness 的补充，`/` 的列表里没有 infra:feature；begin、
