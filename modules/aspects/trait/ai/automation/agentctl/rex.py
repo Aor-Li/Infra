@@ -12,6 +12,7 @@ def _rex(*args, stdin=None):
 def new_window(label, *, cwd, argv):
     """在当前 session 新开一个不抢焦点的标签页运行 argv，进程退出后保留。
     不用 --env 传身份：Rex 把它和 pane 一起保存，重启后还在，而恢复命令的身份全在参数里。"""
+    # TODO: 分屏（在调用者的 pane 旁边开）。要和 runs.end 的按 pane 回收一起做，见 automation.nix 的「之后」。
     p = _rex("window", "new", label, "--focus=false", "--keep-open", "-c", str(cwd),
              "--json", "--", *argv)
     if p.returncode != 0:

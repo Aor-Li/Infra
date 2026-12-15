@@ -496,6 +496,7 @@ def close(ctx, job, run_ids, force=False):
 def end(job, record, status):
     if record["status"] == "closed":
         return
+    # TODO: 这里关的是整个标签页。支持分屏之后要改成只关这个 Run 的 pane，否则会连同父 Run 一起关掉。
     if record.get("window"):
         rex.close_window(record["window"])
     record["status"] = status
