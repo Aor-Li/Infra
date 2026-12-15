@@ -1,6 +1,8 @@
 # 关掉它你会失去：受管 Run——`infra agent` 背后的程序 agentctl、Playbook 与运行协议。
 #
 # 状态：第 1 片（只读贯通）到第 5 片（Codex 当 Main Run）已实现并验收；其余按文末的分片进行。为什么这样设计、否掉了哪些方案见 docs/adr/0003-managed-agent-execution.md。
+# 2026-12-15 定下一次修订（流程改由 Role 组织、委派放开深度），尚未实现：下面各节仍然描述现有代码的行为，
+# 修订后的规则写在文末「修订」一段，第 6 到第 8 片各自实现时再把对应的小节改过去。
 #
 # ── 术语 ──────────────────────────────────────────────────────────────────────────────────────
 #
@@ -195,7 +197,6 @@
 # attach    把焦点切到 Run 的 pane：Job 编号是 Main Run，`<run>` 是 Delegated Run。
 # run       默认以 orchestrator 启动；--role 指定其它 Role；--bare 不带 Role、不注入任何自动化指令；
 #           --harness、--account 见「harness 与账号」。
-#           待实现：--delegates 调整委派权（带 Role 只能收窄；--bare 默认无、可按次打开）。
 # spawn     --harness、--account 同上。Rex 没能开出标签页时，这个 Run 记为 exited 并释放占用登记。
 # accounts  列出 harness 和具名账号，以及各账号在本机是否可用。谁都可以调用。
 # login     只能由用户执行：在账号目录里运行 harness 的登录命令，只对「登录」形态的账号有意义。
@@ -244,15 +245,100 @@
 #                探测结果见 ../harness/codex/codex.nix；程序一侧没有改动。第 3 层顺带补上了第 4 片的一项：
 #                Codex 的只读沙箱拦下了一次真实写入（Read-only file system）。仍然没验到的：Codex 上的确认框
 #                标记——reviewer 按 Role 说明拒绝申请提升权限，确认框没有出现
-#   之后         /infra:watch、fix、study：内容和方向等用户定；watch 还需要可靠的事件唤醒
-#   待办         不成片、彼此独立的两项：
-#                - run --delegates（规则见上面「各动作的规则」的 run）。等用户定两点：--bare 打开委派权时带不带
-#                  Playbook 插件；没有 Role 说明时模型怎么知道运行协议。另外 launch.command 现在按 Role 的
-#                  delegates 决定加不加插件，实现时要改成按 Job 的
-#                - ~/.local/share/infra-env/ 要不要搬到 ~/.infra/env/：搬的话每个已绑定的代码仓都要重新绑定，
-#                  等用户决定（trait/env/runtime/devenv.nix 开头）
+#   6 协议与 Role  未开始。规则见下面的「修订」。运行协议拆成两半并各自送达；三个 Role 的说明只留职责；新增
+#                feature；去掉 Playbook（playbook/、两个 harness 的插件、harness 表的 plugin 字段、launch.command
+#                里加插件的一段）和 Task（begin、finish、task.json、tasks.py）；只读不能委派的求值期检查；run
+#                启动时对同一个 Root 下其它 Job 的提示。做完之后深度仍是 1：feature 只能直接启动，orchestrator
+#                的委派权里先不加它
+#   7 委派树     未开始。Run 记录加上级；调用者判断从「是不是 Main Run」改为父子；兄弟互斥；深度护栏；report
+#                和 close 的子树检查；show 显示树；attention 直达 Main Run；恢复的协议补充；spawn --split 改为
+#                在调用者旁边分屏；orchestrator 的委派权加上 feature
+#   8 Codex 中间层  未开始。只做验收：Codex 当中间层时沙箱里的 spawn 靠放行规则是否照常工作（规则对所有
+#                Codex 会话生效，推断可以，没有跑过），前台 wait 套两层是否可行
+#   之后         fix、study、watch 这几个流程 Role：内容和方向等用户定；watch 还需要可靠的事件唤醒。
+#                attention 直接通知用户的渠道（桌面通知或 Rex 提示），不依赖 Main Run 正在 wait。
+#                原地换 Role（同一段对话重启后换成流程 Role）：要先实测换掉系统提示之后的行为
+#   待办         ~/.local/share/infra-env/ 要不要搬到 ~/.infra/env/：搬的话每个已绑定的代码仓都要重新绑定，
+#                等用户决定（trait/env/runtime/devenv.nix 开头）
 #   收尾         各机器都 switch 过之后删掉下面的一次性搬迁 agentStateMove；容器的 container.sh 若肯多透传
 #                INFRA_AGENT_JOB / RUN / ROOT，cc-claude 的启动器就不必照抄它的命令
+#
+# ── 修订（2026-12-15 定，尚未实现；取舍见 ADR 0003 里标「修订」的条目）─────────────────────────────
+#
+# 委派权只由 Role 的 delegates 决定，命令行不能调整。--bare 不带 Role、没有委派权、不注入任何文字。
+# 流程由 Role 组织：流程 Role 就是一个有委派权、说明里写了步骤的 Role，程序不区分它和别的 Role，术语表里
+# 不为它加词。Playbook 和 Task 两个术语删掉；「流程的一次执行」就是流程 Role 的一个 Run：Run 启动即开始，
+# report 即结束。任何 Role 都可以用 `run --role` 直接启动，也可以被委派，程序不限制位置。
+#
+# 运行协议按方向分成两半，各自跟着决定它的东西走：
+#   向下  怎么 spawn / wait / show / send / close；委派出子 Run 之后，它们工作期间自己只读不写；被接回或收到
+#         send 之后先 show 对账自己的子 Run，把 interrupted 的逐个处理掉再继续；护栏触发时怎么办（见下）。
+#         正文归本 aspect，各 harness 渲染 Role 时按「delegates 非空」接在 Role 说明之后；Codex 的补充说明
+#         （../harness/codex/codex.nix 的 delegating）照旧按同一个条件追加。
+#   向上  做完必须 report，正文先写结论；回报之后留在原地，收到新指令做完后再次 report；范围不清、需要对方
+#         决定、操作被拒绝而无法继续时按 blocked 回报，不换写法绕过。由程序在 spawn 时写进初始输入，和
+#         Root、Workdir、本 Run 的目录放在一起；run 启动的不带。
+# Role 的说明只写职责，不写「你是 Main Run」「你是 Delegated Run」，也不重复协议。Role 之间不做继承：
+# 要共享的文字定义成 Nix 的值，在各自的 instructions 里引用。
+#
+# Role 集合：
+#   orchestrator  委派权 feature、implementer、reviewer。通用的调度入口：不走流程、又想自由调用各个 Role 时用。
+#   feature       新增。写；委派权 implementer、reviewer。说明是原 playbook/feature/SKILL.md 的步骤去掉 begin 和
+#                 finish，对面一律写成「交给你这件事的一方」：目标不清时能直接对话就问，不能就按向上协议回报
+#                 blocked。目标写进它自己记录目录下的 spec.md（路径由 show 给出），不再一个 Job 一份。
+#                 Main Run 有没有自己的记录目录没有核对；没有的话它当 Main Run 时仍写在 Job 目录下。
+#   implementer、reviewer  职责不变，说明里删掉 report、留在原地、被拒绝怎么办这三条（移到向上协议）。
+# 求值期检查：access = "read" 的 Role 的 delegates 必须为空。只读的 Run 在沙箱里做不了 spawn（要写 Root 的
+# 占用登记、本机状态目录，还要连 Rex 的 socket），需要拆分时用 harness 内置的子 agent。能委派的因此一定是
+# 写的 Run，「子 Run 的读写级别不超过父 Run」自动成立。
+#
+# 委派是一棵树，根是 Main Run：
+#   互斥      只在同一个委派者的子 Run 之间：要么若干读的，要么只有一个写的。委派者自己的写入不走登记，
+#             子 Run 工作期间不写只靠协议——现在 Main Run 的那条规则推广到每一层。占用登记和委派写之前的
+#             干净检查沿用。一个 Run 的回报对它整棵子树负责：记录的 HEAD 变化包含子树里所有提交，要看哪一层
+#             改了什么得逐层 show。
+#   Main Run  同一个 Root 下各 Job 的 Main Run 之间不互斥（Task 锁去掉之后也不补）。run 启动时只读地检查这个
+#             Root 下的其它 Job：有存活的 Main Run 就提示是哪个 Job、什么 Role、哪台主机，别的主机上的写明
+#             「无法判断是否存活」，然后照常启动。run 仍然不往 Root 写东西。
+#   指令      send、close、wait 的对象只能是自己直接委派出来的 Run。用户不受此限：attach 可以切到任何一层的
+#             pane，stop --force 终止整个 Job。show、list 谁都能看整棵树，不带参数时显示调用者自己的子 Run。
+#   回收      close 一个下面还有活着的子 Run 的 Run：拒绝并列出，--force 才连同子树关掉并释放占用登记。
+#             下面还有子 Run 持有占用登记时，report done / failed 被拒绝，blocked 允许。
+#   护栏      同时存活 6、累计委派 30 按整个 Job 算，覆盖整棵树；一个 Run 的轮次 5 不变；新增深度护栏，默认 3
+#             （Main Run 的子 Run 是第 1 层）。Role 之间谁能委派谁可以成环，不在求值期禁止，靠深度护栏。
+#             中间层触发护栏：按 blocked 向上回报，逐层传到 Main Run 由它问用户；同意后用 send 把答复逐层
+#             传回去，由原来那个 Run 带 --over-limit 重试。同意经过几层转述，程序仍然无法验证。
+#   attention 任何一层出现标记，Main Run 的 wait 都以 attention 返回并指出实际的 Run 和 pane；中间层的 wait
+#             不因此返回。程序直接读记录，不经模型转述。show 在树上标出所有带标记的 Run。
+#   恢复      自上而下逐层唤醒：Main Run 对账后 send 让中间层继续，中间层按向下协议对账自己的子 Run，再重新
+#             wait。「继续还是关掉」仍由直接上级决定，程序不自动让被打断的 Run 继续。
+#             中间层 exited 而子树还在：孤儿不由上一层接管，上级对它 close --force 连同子树清理，按需要重新
+#             委派；已经提交的成果留在仓里，从 HEAD 对比里看得到。
+#   布局      spawn --split 在调用者的 pane 旁边分屏。标签页名字仍是「Role·票据或简短说明」，不加层级前缀。
+#
+# 第 6 片的验收场景（临时仓）：
+#   1. `infra agent run`：系统提示里有向下协议，`/` 的列表里没有 infra:feature；begin、finish 已不存在。
+#   2. 它委派 reviewer：初始输入里有向上协议，reviewer 的 Role 说明里没有 report 的规则；它照常 report。
+#   3. `infra agent run --role feature`：按步骤明确目标、写 spec.md、实现并提交、委派 reviewer、对账。
+#   4. `infra agent run --bare`：没有任何注入，spawn 被拒绝。
+#   5. 同一个 Root 里再执行一次 run：打印已有 Job 的提示，照常启动。
+#   6. 给一个只读的 Role 加上 delegates：求值失败并指出是哪个 Role。
+#   Codex 上重跑 1 到 3，确认不带插件之后补充说明仍然生效。
+#
+# 第 7 片的验收场景（临时仓，Claude）：
+#   1. orchestrator 委派 feature，feature 委派 implementer：implementer 工作期间 feature 再委派写的 Run 被拒绝；
+#      orchestrator 对 implementer 执行 send 被拒绝；show 在两层都能看到整棵树。
+#   2. implementer 还没回报时 feature 执行 report done 被拒绝；implementer 回报、close 之后成功，记录的 HEAD
+#      变化包含 implementer 的提交。
+#   3. 让 implementer 停在权限确认框上：orchestrator 的 wait 以 attention 返回并指出它的 pane，feature 的 wait
+#      不返回。
+#   4. 深度护栏设为 1 重跑第 1 步：feature 的 spawn 被拒绝，它按 blocked 回报；orchestrator 转告用户，同意后
+#      send 回去，feature 带 --over-limit 重试成功。
+#   5. 重启 Rex：三层都被接回；orchestrator send 让 feature 继续，feature 对账后 send 让 implementer 继续。
+#   6. 手动关掉 feature 的标签页：它记为 exited，implementer 仍在；orchestrator 的 close 被拒绝，close --force
+#      连同 implementer 关掉，占用登记释放。
+#
+# 第 8 片的验收场景：第 7 片的 1、2、5 在 Codex 当 feature（中间层）时重跑。
 #
 # 验收分三层，越往后越贵、跑得越少：
 #   1. 标准库 unittest，放 agentctl/tests/，用假的 harness 条目和放在 PATH 最前面的假 rex 脚本；同时挂成
