@@ -29,7 +29,7 @@
     
     // Plugins
     "windowColor.workspaceSettings": {
-        "/Users/aor/Infra": {
+        "/Users/aor/repos/Infra": {
             "name": "Infra",
             "mainColor": "#d5ea39",
             "isStatusBarColored": false,
@@ -382,7 +382,7 @@
     },
     "windowColor.workspaces": [
         {
-            "directory": "/Users/aor/Infra"
+            "directory": "/Users/aor/repos/Infra"
         },
         {
             "directory": "/home/aor/repos/philoflow-monorepo/analysis/h3"

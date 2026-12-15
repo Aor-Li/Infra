@@ -35,13 +35,23 @@ let
       description = "Absolute path of the home directory; null means the platform convention.";
     };
 
-    # 本仓库在这台机器上 checkout 到哪。null = 默认 ~/Infra（在 home-manager 侧按
-    # home.homeDirectory 推导）。所有 out-of-store symlink 都经由 config.lib.repo 从这里出发，
-    # 仓库换位置只改这一个值。
+    # 托管仓的根目录（术语见 aspects/trait/repo/repo.nix）。null = <home>/repos。所有托管仓默认在
+    # <根目录>/<登记名>/，这台机器想整体换地方就改这个值。
+    reposRoot = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Absolute path of the directory holding managed repositories; null means <home>/repos.";
+    };
+
+    # 本仓库在这台机器上 checkout 到哪。null = <托管仓根目录>/Infra。只有 Infra 不跟其他托管仓放在
+    # 一起时才写。所有 out-of-store symlink 都经由 config.lib.repo 从这里出发，仓库换位置只改这一个值。
+    #
+    # 它留在 schema 而不是 trait/repo：nix/tool/nh 等低层 trait 也要知道 Infra 在哪，而它们在依赖链上
+    # 位于 repo 之下。trait/repo/infra.nix 把这个事实登记进常驻仓的表，不另外定义。
     repoRoot = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
-      description = "Absolute path of this repository's checkout on the machine; null means ~/Infra.";
+      description = "Absolute path of this repository's checkout on the machine; null means <reposRoot>/Infra.";
     };
   };
 in

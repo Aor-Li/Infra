@@ -21,7 +21,7 @@ modules/
 └── aspects/
     ├── default/    # 基线：所有实体都吃到的 den.default
     ├── entity/     # 谁：hosts/、users/、homes/（standalone）与 devices/（外部设备）；每台机器的声明在各自目录（见下表）
-    └── trait/      # 配什么：nix / system / network / security / desktop / dev / ai / app / service / env
+    └── trait/      # 配什么：nix / system / network / security / repo / desktop / dev / ai / app / service / env / cli
 ```
 
 ## 设备清单

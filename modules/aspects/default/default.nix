@@ -17,6 +17,7 @@
       den.aspects.system
       den.aspects.security
       den.aspects.network
+      den.aspects.repo
       den.aspects.dev
       den.aspects.ai
       den.aspects.env

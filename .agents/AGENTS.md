@@ -51,6 +51,10 @@ entity 里写一行就够：
 den.aspects.Enten.includes = [ den.aspects.desktop ];  # 系统侧 + home 侧
 ```
 
+本仓在各机器上的位置是 `<home>/repos/Infra`，与其他托管仓放在一起（见 `trait/repo/repo.nix`）；
+home 目录不合平台约定的机器在实体声明里写 `homeDirectory`，托管仓根目录或本仓位置要改时写
+`reposRoot` / `repoRoot`（都在 `meta/schema/identity.nix`）。
+
 SSH 连接身份跟随所属 entity：系统主机放 `entity/hosts/<Name>/ssh.nix`，
 standalone home 放 `entity/homes/<user>@<name>/ssh.nix`，密文放各自目录的 `ssh-secrets.yaml`。
 entity 调用 `den.aspects.network.ssh.provides` 下的通用构造器，提供自身的 `.provides.ssh`；
@@ -89,7 +93,7 @@ trait 里只对 standalone 成立的配置（自己写 nix.conf、装 HM CLI 等
 ## 2. trait 结构
 
 顶层问：**这台机器的哪个面向？** 判定顺序从上往下——先问"是不是在配置 nix
-自己"，再问"是不是登录之前就要成立"，最后才轮到面向用户的四个。
+自己"，再问"是不是登录之前就要成立"，然后是"是不是别的工具按路径引用的仓"，最后才轮到面向用户的四个。
 
 ```
 trait/
@@ -125,6 +129,10 @@ trait/
 │   ├── auth.nix                sudo / polkit / PAM / 生物识别
 │   ├── agent.nix               gpg-agent / ssh-agent / yubikey
 │   └── hardening.nix
+│
+├── repo/                   问：哪个常驻仓？成员、路径接口、deploy key、缺失检查与补齐程序，术语见 repo.nix
+│   ├── infra.nix               基线里的那一个；路径这个事实来自 schema 与 config.lib.repo
+│   └── notes.nix               由实体显式 include，并且必须声明可写或只读
 │
 ├── desktop/                问：图形会话的哪一部分？
 │   ├── session/                compositor(niri) / display manager / portal
@@ -179,7 +187,7 @@ trait/
     ├── net/                    Clash 分流的查看、选择、调优
     ├── hardware/               计算集群的硬件状态
     ├── env/                    把代码仓绑定到 Project
-    ├── repo/                   按 bare 布局克隆代码仓
+    ├── repo/                   托管仓的查看、同步、补齐；按 bare 布局克隆代码仓
     └── agent/                  受管 Run 的启动、委派与查看
 ```
 
@@ -195,7 +203,7 @@ trait/
 ## 3. 单向依赖
 
 ```
-nix → system → network / security → desktop → dev / ai / app / service → env → cli
+nix → system → network / security → repo → desktop → dev / ai / app / service → env → cli
 ```
 
 高层可以消费低层提供的东西（dev 用 `security/secrets` 的密钥、`system/fonts` 的
@@ -257,7 +265,7 @@ rust-analyzer 和 gitlens。不要为了分类纯洁性切成四份塞进 lang/v
 | 字体 | `system/fonts` | ③ 终端与桌面共享 |
 | CA 证书 | `security/` | ③ 被网络/浏览器/开发工具共享 |
 | 配色（catppuccin） | `system/theme.nix`（stylix） | ③ 各程序不写配色，由 stylix target 生成 |
-| 定制能力的命令行入口 | `cli/<领域>/`；让能力成立的动作（clash 的配置收敛、Env 的绑定）留在能力 trait | ② 入口与能力是两个消费者，见第 9 节 |
+| 定制能力的命令行入口 | `cli/<领域>/`；让能力成立的动作（clash 的配置收敛、Env 的绑定、常驻仓的补齐）留在能力 trait | ② 入口与能力是两个消费者，见第 9 节 |
 
 ## 5. 不该建的目录
 
@@ -385,10 +393,12 @@ host 的值传给 standalone home，硬造一层只会让"这个值到底从哪�
   一个文件也建目录——它们是 API 的一部分，加第二个成员时零改动。
   **松散分组**才适用"攒够 3 个再拆目录"。
 - 每个 trait 文件开头一行注释写"关掉它你会失去什么"。写不出来 = 归错地方了。
-- 仓库路径不要在各文件里各写一遍：home 层有 `repoRoot` 选项（`meta/schema/home.nix`，默认
-  `~/Infra`）和 `config.lib.repo.{root,link,path}` helper（`aspects/default/home.nix`）。链回仓库
+- 仓库路径不要在各文件里各写一遍：home 层有 `repoRoot` 选项（`meta/schema/identity.nix`，默认
+  `<home>/repos/Infra`）和 `config.lib.repo.{root,link,path}` helper（`aspects/default/home.nix`）。链回仓库
   工作区的 out-of-store symlink 一律写 `config.lib.repo.link ./相对路径`——模块在仓库里的位置由
   helper 算出来，目录移动时链接自动跟着走。
+- 其他常驻仓（如 Notes）的路径同样不手写：读 `config.aor.repo.residents.<登记名>.path`
+  （`trait/repo/repo.nix`）。本机没有 include 那个常驻仓时这一项不存在，依赖它的工具自己声明不可用。
 
 ## 8. Env：按需激活的环境
 
@@ -443,8 +453,8 @@ trait/<能力>               让能力成立的程序留在这里，经选项 ao
   上游工具和只给上游程序套环境变量的启动器也不进。
 - **命令归 `cli`，不归能力 trait**：能力 trait 不知道 `cli` 存在，不向它注册；`cli` 读能力 trait
   公开的控制接口。进了 `infra` 的命令不再以别的名字放在 PATH 上。
-- **能力与控制的分界**：没有 `cli` 的机器也必须能做到的动作（clash 的配置收敛、Env 的绑定）留在能力
-  trait，`cli` 只用一行动作转调；在能力之上查看、选择、调优的动作在 `cli/<领域>/` 实现。不依赖其他
+- **能力与控制的分界**：没有 `cli` 的机器也必须能做到的动作（clash 的配置收敛、Env 的绑定、常驻仓的
+  补齐）留在能力 trait，`cli` 只用一行动作转调；在能力之上查看、选择、调优的动作在 `cli/<领域>/` 实现。不依赖其他
   trait 的定制能力（`hardware`）整个住在 `cli` 里。
 - **控制接口是有类型的值**：能力 trait 声明 `aor.control.<能力>`（`nullOr`，默认 `null`），字段就是它
   对 `cli` 承诺的全部。同一事实两边都要用时只在能力 trait 定义一次，经接口传过去。
