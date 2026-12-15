@@ -1,4 +1,4 @@
-# 「这份 home 属于谁、仓库 checkout 在哪」。
+# 「这份 home 属于谁、home 目录在哪、仓库 checkout 在哪」。
 #
 # 同一组选项同时挂在 user 与 home 两种实体上：nixos / darwin 主机上的用户由 host
 # 内嵌的 home-manager 模块产出（读 user），没有对应 host 的 standalone home（如
@@ -20,6 +20,19 @@ let
       type = lib.types.str;
       default = "liyifeng0039@gmail.com";
       description = "Email of the home's owner (used as git user.email).";
+    };
+
+    # home 目录的绝对路径。null = 平台约定（Linux /home/<用户名>，darwin /Users/<用户名>），
+    # 这个约定由 den 的 define-user battery 写死、不带优先级；例外的机器在实体声明里写这个值，
+    # 覆盖的实现见 aspects/default/home.nix。
+    #
+    # 值必须在求值期确定，所以由实体声明，而不是求值时读 $HOME（那需要 --impure，同一个
+    # 版本在不同机器上求值结果不同）。同一份 standalone 配置对应的节点若 home 目录不同，
+    # 拆成不同实体。
+    homeDirectory = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Absolute path of the home directory; null means the platform convention.";
     };
 
     # 本仓库在这台机器上 checkout 到哪。null = 默认 ~/Infra（在 home-manager 侧按
