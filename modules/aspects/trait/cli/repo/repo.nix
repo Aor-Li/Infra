@@ -2,12 +2,25 @@
 # 布局克隆远程仓。常驻仓本身不受影响：成员、路径、deploy key 与补齐程序属于 trait/repo（术语也在那里）。
 #
 # 两类动作：
-#   status / sync / ensure   作用于托管仓，需要本机有托管仓的控制接口（aor.control.repo），没有时不出现。
-#   clone                    基础的 bare 克隆，只是把一个远程仓克隆下来，不把它收纳进托管仓，任何机器可用。
+#   status / sync / ensure / add / remove   作用于托管仓，需要本机有托管仓的控制接口（aor.control.repo），
+#                                           没有时不出现。
+#   clone                                   基础的 bare 克隆，只是把一个远程仓克隆下来，不把它收纳进
+#                                           托管仓，任何机器可用。
 #
-# repoctl.py 实现查看与同步，不在 PATH 上，
-# 细节见它的文件头。`ensure` 不在这里实现，转调 trait/repo 的补齐程序——让常驻仓存在是能力自己的事
-# （分界见 ../cli.nix）。
+# repoctl.py 实现它们，不在 PATH 上，细节见它的文件头。不带参数的 `ensure` 不在这里实现，转调
+# trait/repo 的补齐程序——让常驻仓存在是能力自己的事（分界见 ../cli.nix）。
+#
+# 登记表：开发仓与阅读仓登记一次，在任意机器上 `infra repo ensure <登记名>` 取到
+# <托管仓根目录>/<登记名>/。只提供登记与 clone，不声明存在性与权限，用机器上已有的凭据。
+#   - 它整个住在这里而不在 trait/repo：登记的仓按需取用，没有哪个 nix 管理的工具按路径依赖它，
+#     所以不是「没有 cli 的机器也必须成立」的能力。
+#   - 文件是同目录的 registry-secrets.json，整体 sops 加密。条目放在数组里（name / url / kind 是值），
+#     因为 sops 只加密值、不加密键：Infra 是公开仓，名字与地址都不能以明文出现，只有条目数可见。
+#   - 运行时用本机 age 私钥解密，读的是 Infra 工作区里的那份而不是 store 里的：别的机器拉取 Infra 后
+#     立即可用，不需要 switch。没有 age 私钥的机器上 add / remove / ensure <登记名> 报告本机不可用，
+#     这是运行时才知道的事，所以不在构建期标 unavailable。
+#   - 空表不留文件。add / remove 只改文件，不提交不推送；不提供删除本地 clone 的动作。
+#   - 被否：`infra repo clone` 认登记名——它是与托管仓无关的基础克隆，保持只收地址。
 #
 # 没有任何后台或自动动作，也没有开终端提示：漂移只在运行 `status` 时可见，同步只在运行 `sync` 时发生。
 #
@@ -42,10 +55,22 @@
               [
                 "@residents@"
                 "@switched@"
+                "@base@"
+                "@registry@"
+                "@sopsConfig@"
+                "@sops@"
+                "@clone@"
+                "@ensure@"
               ]
               [
                 (builtins.toJSON repo.residents)
                 (builtins.toJSON (inputs.self.rev or inputs.self.dirtyRev or null))
+                repo.base
+                (config.lib.repo.path ./registry-secrets.json)
+                (config.lib.repo.path ../../security/secrets/.sops.yaml)
+                (lib.getExe pkgs.sops)
+                (lib.getExe clone)
+                repo.ensure
               ]
               (builtins.readFile ./repoctl.py)
           );
@@ -154,11 +179,9 @@
           lib.optionals (repo != null) [
             (control "status" "各托管仓的未提交、未推送、落后，以及 switch 的版本是否落后；--fetch 先取远端")
             (control "sync" "对由 git 负责同步的常驻仓做快进（仅在工作区干净且只落后时），其余只报告")
-            {
-              name = "ensure";
-              about = "clone 本机声明了但缺失的常驻仓；仍在旧位置的打印迁移步骤";
-              run = [ repo.ensure ];
-            }
+            (control "ensure" "补齐缺失的常驻仓；带登记名时把登记表里的那个仓 clone 到托管仓根目录")
+            (control "add" "把一个仓写入登记表：<登记名> <地址> --dev|--read，不提交不推送")
+            (control "remove" "从登记表删除 <登记名>，不动已 clone 的目录")
           ]
           ++ [
             {
