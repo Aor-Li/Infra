@@ -275,10 +275,15 @@
 #                也不能当 Main Run，原因见 ../account/cc-claude.nix）。
 #                spawn 的分屏：要改成按 pane 开和关，并验证关闭、强制清理、重启接回都只作用于目标 pane
 #                （agentctl/rex.py 和 runs.py 的 TODO）。
-#                一般的 git 仓里由程序在 Job 下建 worktree（用户 2026-12-15 提出，未定）：要连同 Root 的嵌套、
-#                submodule 和 Env 绑定一起设计，ADR 0003 里初稿否掉过类似做法
+#                替用户建 worktree 的显式入口（2026-12-15 定为要做，未排片）：例如 `run --worktree <分支>`，程序
+#                建 worktree 再以它为 Root 启动 Job；不带参数时行为不变，Root 的定义不动。要定的：worktree
+#                放哪（不能在已有的 Root 之内）、谁清理、bare 布局与一般的仓各怎么放
 #   待办         ~/.local/share/infra-env/ 要不要搬到 ~/.infra/env/：搬的话每个已绑定的代码仓都要重新绑定，
-#                等用户决定（trait/env/runtime/devenv.nix 开头）
+#                等用户决定（trait/env/runtime/devenv.nix 开头）。
+#                bare 布局的仓怎么用 Env：现在的 `infra env bind` 是按一般的仓设计的，开发环境、配置和缓存
+#                跟代码版本有关，不能直接在 worktree 之间共用。等有 bare 布局的仓需要 Env 时再分析。
+#                在 bare 布局的顶层目录（不是工作区）启动带 Role 的 Job 应当拒绝：那里一旦有了 .infra-agent/，
+#                下面每个 worktree 都成了嵌套的 Root
 #   收尾         各机器都 switch 过之后删掉下面的一次性搬迁 agentStateMove；容器的 container.sh 若肯多透传
 #                INFRA_AGENT_JOB / RUN / ROOT，cc-claude 的启动器就不必照抄它的命令
 #
@@ -350,7 +355,8 @@
 # 典型用法：Job1 做到一半，提交或 stash 后 pause → 同一个 Root 里 run 出 Job2 修它依赖的问题 → Job2 stop 或
 # pause → Job1 unpause，按输出核对：HEAD 已被 Job2 推进，此前的审阅标为过期。历史回报不改写，Job1 暂停前的
 # 回报记的仍是当时那一轮的 HEAD 变化。
-# 同时进行的并行开发仍然用各自的 worktree，每个是一个 Root。
+# 同时进行的并行开发仍然用各自的 worktree，每个是一个 Root。需要并行的开发仓用 bare 布局（`infra repo clone`）：
+# worktree 是项目目录下的子目录，记录在各自的 .infra-agent/ 里；一般的仓同一时间只有一个写的 Job。
 #
 # 委派是一棵树，根是 Main Run：
 #   互斥      只在同一个父 Run 的子 Run 之间：要么若干读的，要么只有一个写的。一支是否占用看整棵子树：

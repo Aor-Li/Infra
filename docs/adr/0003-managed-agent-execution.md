@@ -81,6 +81,11 @@ harness 对话（Main Run）；它用 `infra agent spawn` 把工作委派给其�
 - **按 git 仓互斥、由程序为每个写任务分配 worktree**（初稿）：并行度更高。但 submodule monorepo 的子仓是联合
   开发的，一个子仓的改动会影响其它子仓的测试；submodule 的多 checkout 本身也有限制。现在互斥的单位是启动
   目录（Root），并行开发沿用用户自己的 worktree。
+- **worktree 与 Job 分开登记，互斥的单位从 Root 改成工作区**（`.infra-agent/worktree/<名字>` 与
+  `.infra-agent/job/<job>` 相互绑定）：一般的仓不换布局就能并行，两个 Job 也能先后用同一个 worktree。但名额、
+  版本、占用登记、干净检查和 HEAD 对比都建立在「一个 Root 就是一个工作区」之上，要逐条改挂到工作区；bare
+  布局的 worktree 又不在 `.infra-agent/` 下，两种仓仍然是两套。现在需要并行的开发仓统一用 bare 布局，
+  worktree 就是 Root。
 - **记录放执行主机本地的状态目录**（初稿）：不污染项目目录。但记录应该跟着工作区走，共享文件系统上的其它
   机器要能查看。现在放 `<Root>/.infra-agent/`，经 `.git/info/exclude` 忽略。
 - **程序内置各 harness 的启动方式**：实现直接。但 harness 的差异会漏进程序。现在各 harness 在构建时把 Role
