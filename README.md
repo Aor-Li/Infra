@@ -42,7 +42,8 @@ modules/
 五台 NixOS / Darwin 主机显式 include Tailscale；配置与首次登录步骤见
 [`trait/network/vpn/tailscale.nix`](modules/aspects/trait/network/vpn/tailscale.nix) 的注释。
 绿联 NAS 作为外部设备记录在
-[`entity/devices/ugreen-nas`](modules/aspects/entity/devices/ugreen-nas/compose.yaml)。
+[`entity/devices/ugreen-nas`](modules/aspects/entity/devices/ugreen-nas/compose.yaml)；NAS 上的 FreshRSS
+另通过 Tailscale Funnel 提供公网 HTTPS 入口，手机同步无需运行 Tailscale。
 iPhone（Rex app 的 SSH 公钥与网关上的转发服务）记录在
 [`entity/devices/iphone`](modules/aspects/entity/devices/iphone/rex.pub)。
 
