@@ -111,6 +111,10 @@ def release(ctx, job):
 
 def _started(pid):
     """进程的启动时刻（/proc 里的第 22 个字段），用来区分被复用的 pid。"""
+    if sys.platform == "darwin":
+        result = subprocess.run(["ps", "-p", str(pid), "-o", "lstart="], text=True,
+                                capture_output=True, env={**os.environ, "LC_ALL": "C"})
+        return result.stdout.strip() or None
     try:
         stat = Path(f"/proc/{pid}/stat").read_text()
     except OSError:

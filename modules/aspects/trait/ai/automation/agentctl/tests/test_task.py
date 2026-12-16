@@ -38,9 +38,8 @@ class Nesting(Case):
         self.ok("begin", "feature", run="r1")
         inner = self.root / "services" / "api"
         inner.mkdir(parents=True)
-        job = self.start_job(cwd=inner)
-
-        err = self.refused("begin", "feature", run="r1", job=job, root=inner, cwd=inner)
+        self.git("init", "-q", repo=inner)
+        err = self.refused("run", cwd=inner)
 
         self.assertIn(str(self.root), err)
         self.assertFalse((inner / ".infra-agent").exists())
@@ -48,11 +47,9 @@ class Nesting(Case):
     def test_a_root_containing_another_root_is_refused(self):
         inner = self.root / "services" / "api"
         inner.mkdir(parents=True)
+        self.git("init", "-q", repo=inner)
         self.start_job(cwd=inner)
-        self.ok("begin", "feature", run="r1", root=inner, cwd=inner)
-        outer = self.start_job()
-
-        err = self.refused("begin", "feature", run="r1", job=outer)
+        err = self.refused("run", host="hostB")
 
         self.assertIn(str(inner), err)
         self.assertFalse((self.root / ".infra-agent").exists())

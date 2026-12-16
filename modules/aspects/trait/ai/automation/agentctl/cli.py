@@ -5,8 +5,9 @@ import os
 import sys
 import unicodedata
 import uuid
+from pathlib import Path
 
-from . import accounts, jobs, launch, records, repos, restore, rex, runs, store, tasks
+from . import accounts, jobs, launch, records, repos, restore, rex, roots, runs, store, tasks
 from . import records as records_mod
 from .context import Context, Refused
 
@@ -22,30 +23,36 @@ def cmd_run(ctx, args):
     acct = accounts.check(catalog, args.account, access=spec["access"], main=True)
     accounts.environment(ctx, args.account, acct)  # 账号不可用就不登记 Job
     outer = jobs.find_root(ctx.cwd.parent)
-    if outer:
+    if outer and args.bare:
         print(f"提示：{ctx.cwd} 处在另一个 Root 之内（{outer}）。在这里登记 Task 或委派会被拒绝，"
               f"要做任务请到 {outer} 启动。", file=sys.stderr)
     activation = launch.activation(ctx, ctx.cwd, inherited=True)  # 激活失败就不登记 Job
     session = launch.new_session(entry)
+    root = ctx.cwd if args.bare else repos.worktree_root(ctx.cwd)
+    if not args.bare:
+        roots.establish(ctx, root)
+        records._git_exclude(root)
     job = jobs.create(
-        ctx, root=ctx.cwd, harness=harness, role=role,
+        ctx, root=root, harness=harness, role=role,
         delegates=spec["delegates"], session=session, account=args.account,
     )
+    job["workdir"] = str(ctx.cwd)
     exec_main(ctx, entry, job, activation)
 
 
 def exec_main(ctx, entry, job, activation=None, resume=False):
     """在当前 pane 里把进程换成 harness。之后这个进程就是 Main Run。"""
     root = job["root"]
+    workdir = job.get("workdir", root)
     name = job.get("account")
     acct = accounts.check(ctx.catalog, name, main=True)
     env = accounts.environment(ctx, name, acct)
-    job["devenv"], wrap = activation or launch.activation(ctx, root, inherited=True)
-    argv = wrap + launch.executable(ctx, job, acct, root, launch.command(
-        entry, job["role"], session=job["session"], resume=resume, root=root, workdir=root))
+    job["devenv"], wrap = activation or launch.activation(ctx, workdir, inherited=ctx.cwd == Path(workdir))
+    argv = wrap + launch.executable(ctx, job, acct, workdir, launch.command(
+        entry, job["role"], session=job["session"], resume=resume, root=root, workdir=workdir))
     job["catalog"] = jobs.hold(ctx, job)  # 只供排查：接回时一律用当时的 generation
     jobs.mark_main(ctx, job)
-    become(ctx, job, "r1", argv, root, target=job["job"], env=env)
+    become(ctx, job, "r1", argv, workdir, target=job["job"], env=env)
 
 
 def become(ctx, job, run, argv, cwd, target, env=None):
