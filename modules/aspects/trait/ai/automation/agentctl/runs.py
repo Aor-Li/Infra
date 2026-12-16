@@ -240,7 +240,10 @@ def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False, harn
     cwd = rdir if spec["cwd"] == "run_dir" else workdir
     title = f"{role}·{label or ticket.splitlines()[0][:24]}"
     try:
-        window, block = rex.new_window(title, cwd=cwd, argv=[*restore.ENTRY, f"{job['job']}/{run}"])
+        window, block = rex.new_window(
+            title, caller_block=ctx.environ["REX_BLOCK"], cwd=cwd,
+            argv=[*restore.ENTRY, f"{job['job']}/{run}"],
+        )
     except Refused as e:
         # 记录和占用登记已经写下而标签页没开出来：没有 pane 也没有进程，对账永远看不出它已经不在。
         with generation.locked(job):

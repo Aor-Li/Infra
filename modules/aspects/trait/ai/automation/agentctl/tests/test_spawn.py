@@ -17,6 +17,7 @@ class Spawn(Case):
         self.assertTrue(head[2].startswith("reviewer·"))
         self.assertIn("--focus=false", head)
         self.assertIn("--keep-open", head)
+        self.assertEqual(head[head.index("-s") + 1], "block:main")
         self.assertEqual(option(head, "-c"), [str(run_dir)])  # 只读 Role 以 Run 目录为启动目录
         # 身份全在命令的参数里：Rex 重启后用同一条命令把它接回来
         self.assertEqual(option(head, "--env"), [])
