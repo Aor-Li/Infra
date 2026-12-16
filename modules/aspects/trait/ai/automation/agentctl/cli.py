@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 import sys
 import unicodedata
 import uuid
@@ -29,6 +30,18 @@ def cmd_run(ctx, args):
     activation = launch.activation(ctx, ctx.cwd, inherited=True)  # 激活失败就不登记 Job
     session = launch.new_session(entry)
     root = ctx.cwd if args.bare else repos.worktree_root(ctx.cwd)
+    prompt = None
+    if args.continue_from:
+        if args.bare or not re.fullmatch(r"j[0-9a-f]+", args.continue_from):
+            raise Refused("--continue-from 需要带 Role 的 Run 和旧 Job 编号。")
+        old = jobs.locate(ctx, args.continue_from) or jobs.load(ctx, args.continue_from)
+        materials = records.job_dir({"root": root, "job": args.continue_from})
+        if not materials.is_dir() or (old and (old["root"] != str(root) or generation.status(old)[0] != "obsolete")):
+            raise Refused("只能接续这个 Root 下已失效 Job 的任务材料。")
+        if jobs.from_root(root, args.continue_from):
+            raise Refused("这个 Job 仍在当前一代。")
+        prompt = (f"接续旧 Job {args.continue_from}。先读 {materials} 下的 spec.md、issues/、"
+                  "runs/ 中的进度、证据与回报。旧进程可能仍在写，需固定内容时先复制。")
     token = None
     if not args.bare:
         roots.establish(ctx, root)
@@ -42,10 +55,12 @@ def cmd_run(ctx, args):
     if token:
         with generation.locked(job):
             records.ensure(ctx, job)
-    exec_main(ctx, entry, job, activation)
+    if prompt:
+        prompt += f" 新产出写入 {records.job_dir(job)}。"
+    exec_main(ctx, entry, job, activation, prompt=prompt)
 
 
-def exec_main(ctx, entry, job, activation=None, resume=False):
+def exec_main(ctx, entry, job, activation=None, resume=False, prompt=None):
     """在当前 pane 里把进程换成 harness。之后这个进程就是 Main Run。"""
     root = job["root"]
     workdir = job.get("workdir", root)
@@ -54,7 +69,8 @@ def exec_main(ctx, entry, job, activation=None, resume=False):
     env = accounts.environment(ctx, name, acct)
     job["devenv"], wrap = activation or launch.activation(ctx, workdir, inherited=ctx.cwd == Path(workdir))
     argv = wrap + launch.executable(ctx, job, acct, workdir, launch.command(
-        entry, job["role"], session=job["session"], resume=resume, root=root, workdir=workdir, run_dir=str(records.job_dir(job) / "runs/r1")))
+        entry, job["role"], session=job["session"], resume=resume, prompt=prompt,
+        root=root, workdir=workdir, run_dir=str(records.job_dir(job) / "runs/r1")))
     job["catalog"] = jobs.hold(ctx, job)  # 只供排查：接回时一律用当时的 generation
     jobs.mark_main(ctx, job)
     become(ctx, job, "r1", argv, workdir, target=job["job"], env=env)
@@ -221,6 +237,25 @@ def cmd_stop(ctx, args):
     jobs.save(ctx, job)
     jobs.release(ctx, job)
     print(f"Job {job['job']} 已停止。记录保留在 {records.job_dir(job)}")
+
+
+def cmd_reset(ctx, args):
+    user_only(ctx, "reset")
+    root = jobs.find_root(ctx.cwd)
+    before = root and generation.current(root)
+    if not before:
+        raise Refused("这个目录没有可重置的一代。")
+    base = records.agent_dir(root)
+    print(f"Root：{root}\n当前代号：{before['generation']}，协议编号：{before['protocol']}，"
+          f"建立主机：{before['host']}，建立时间：{before['created']}。\n任务材料：{base / 'jobs'}")
+    print("这一代的所有 Job 都将失效，包括其它主机上的；仍在运行的进程不会因此停下。输入 yes 确认：", flush=True)
+    if sys.stdin.readline().strip() != "yes":
+        raise Refused("未确认重置。")
+    with store.locked(base, "lock"):
+        if generation.current(root) != before:
+            raise Refused("确认期间已经换代，请重新预览。")
+        new = generation.replace(root, ctx.host)
+    print(f"已建立新一代 {new['generation']}。")
 
 
 def cmd_unlock(ctx, args):
@@ -416,6 +451,8 @@ def cmd_session(ctx, args):
         elif ctx.is_main and ctx.job:
             job = jobs.load(ctx, ctx.job)
             if job and job.get("session") != args.session:
+                if not job.get("bare"):
+                    env_job(ctx)
                 path = jobs.path(ctx, ctx.job)
                 with store.locked(path.parent):
                     latest = store.read(path)
@@ -539,6 +576,7 @@ def parser():
     s.add_argument("--bare", action="store_true", help="不带角色的原生会话")
     s.add_argument("--harness", help="用哪个 agent 程序，默认见 infra agent accounts")
     s.add_argument("--account", help="用哪个具名账号；省略时用该 agent 程序日常的登录")
+    s.add_argument("--continue-from", metavar="JOB", help="新开 Job 接续同一 Root 下的旧材料")
     s.set_defaults(fn=cmd_run)
 
     s = sub.add_parser("resume", help="把中断的会话接回来")
@@ -568,6 +606,8 @@ def parser():
     s.add_argument("job")
     s.add_argument("--force", action="store_true", help="同时终止还在运行的子 agent")
     s.set_defaults(fn=cmd_stop)
+
+    sub.add_parser("reset", help="预览并重置整代，保留任务材料").set_defaults(fn=cmd_reset)
 
     s = sub.add_parser("unlock", help="强制解除当前项目目录的占用和任务锁（只限用户本人）")
     s.set_defaults(fn=cmd_unlock)

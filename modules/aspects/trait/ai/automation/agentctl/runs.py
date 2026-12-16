@@ -250,11 +250,15 @@ def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False, harn
             records.journal(job, "run-exited", run=run, reason="标签页没有开出来")
             occupancy(job)
         raise Refused(f"{e}\n这次委派记为 {run}（exited），占用登记已释放；排除原因后重新 spawn。")
-    with generation.locked(job):
-        record = load(job, run)  # 标签页里的进程可能已经登记了自己
-        record.setdefault("window", window)
-        record.setdefault("block", block)
-        save(job, record)
+    try:
+        with generation.locked(job):
+            record = load(job, run)  # 标签页里的进程可能已经登记了自己
+            record.setdefault("window", window)
+            record.setdefault("block", block)
+            save(job, record)
+    except (Refused, FileNotFoundError):
+        rex.close_window(window)
+        raise
     records.journal(job, "run-spawned", run=run, role=role, access=access)
     if over:
         records.journal(job, "over-limit", run=run, action="spawn", guards=over)
