@@ -14,6 +14,10 @@
     # Notes：有 Obsidian 并登录了 Sync，可写（判据见 trait/repo/notes.nix）
     settings.repo.notes.access = "rw";
 
+    # 本机的 Rex server 经 tailnet 节点 rex-kumeyuri 供其他机器连入（见 multiplexer/rex.nix），
+    # 所以不能睡。常接电源和外接显示器，合盖也不会睡。
+    settings.system.power.sleep.neverSleep = true;
+
     # Rex：经 SSH 隧道连远端的个人 server（见 multiplexer/rex.nix），Rex.app 里 Add Remote Host 填
     # http://127.0.0.1:<localPort>。隧道走 ~/.ssh/config 里与条目同名的别名（对应 entity 的 provides.ssh），
     # 需能免交互登录（BatchMode）。remoteSocket 里的数字是 aor 在那台机器上的 uid（`id -u`）。

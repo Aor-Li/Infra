@@ -34,14 +34,15 @@
         };
       };
 
-    # darwin 没有 systemd/logind，等价能力全在 systemsetup 一层：三档 idle sleep
+    # darwin 没有 systemd/logind，等价能力全在 systemsetup 一层：computer / harddisk 的 idle sleep
     # 对应上面的 systemd.targets，allowSleepByPowerButton 对应 HandlePowerKey。
+    # 显示器熄屏不是休眠，不影响远程连接，保留平台默认（nixos 一侧同样不碰 DPMS）。
+    # 合盖无法在这一层禁掉：笔记本只有接着电源和外接显示器时合盖才不睡。
     darwin =
       { settings, ... }:
       lib.mkIf settings.system.power.sleep.neverSleep {
         power.sleep = {
           computer = "never";
-          display = "never";
           harddisk = "never";
           allowSleepByPowerButton = false;
         };
