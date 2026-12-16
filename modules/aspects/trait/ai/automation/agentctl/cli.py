@@ -30,6 +30,9 @@ def cmd_run(ctx, args):
     activation = launch.activation(ctx, ctx.cwd, inherited=True)  # 激活失败就不登记 Job
     session = launch.new_session(entry)
     root = ctx.cwd if args.bare else repos.worktree_root(ctx.cwd)
+    shared = [Path(path).resolve() for path in catalog.get("sharedPaths", [])]
+    if any(root.is_relative_to(p) for p in shared) and not any(ctx.state.resolve().is_relative_to(p) for p in shared):
+        print("提示：Root 在共享盘上。需要跨节点登记时，请把 ~/.infra 放在共享盘并软链回来。", file=sys.stderr)
     prompt = None
     if args.continue_from:
         if args.bare or not re.fullmatch(r"j[0-9a-f]+", args.continue_from):

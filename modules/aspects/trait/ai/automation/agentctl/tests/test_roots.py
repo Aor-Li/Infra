@@ -61,3 +61,19 @@ class Registry(PausedProcess):
         with self.assertRaises(Refused):
             roots.establish(Context(self.env(host="hostB"), self.root), self.root)
         roots.establish(ctx, self.root)
+
+    def test_shared_path_warning_uses_real_directory_boundaries(self):
+        share = self.tmp / "share"
+        share.mkdir()
+        alias = self.tmp / "alias"
+        alias.symlink_to(share, target_is_directory=True)
+        catalog = json.loads(self.catalog.read_text())
+        catalog["sharedPaths"] = [str(alias)]
+        self.catalog.write_text(json.dumps(catalog))
+        root = share / "project"
+        root.mkdir()
+        self.assertIn("~/.infra", self.ok("run", cwd=root).stderr)
+        self.assertNotIn("~/.infra", self.ok("run", cwd=root, state=alias / "state").stderr)
+        sibling = self.tmp / "share-more"
+        sibling.mkdir()
+        self.assertNotIn("~/.infra", self.ok("run", cwd=sibling).stderr)

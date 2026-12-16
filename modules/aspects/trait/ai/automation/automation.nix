@@ -720,6 +720,11 @@
 { den, lib, ... }:
 {
   den.aspects.ai.automation.settings = {
+    sharedPaths = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "实体可见的共享挂载路径，供 Root 与状态目录的位置提示使用。";
+    };
     sharedAccounts = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
@@ -807,6 +812,7 @@
         // lib.optionalAttrs (!a.main) { main = false; };
 
       catalog = pkgs.writers.writeJSON "agent-catalog.json" {
+        inherit (limits) sharedPaths;
         default_harness = "claude";
         harnesses = config.aor.agent.launch;
         accounts = lib.mapAttrs accountEntry config.aor.agent.accounts;
