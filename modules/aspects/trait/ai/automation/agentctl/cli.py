@@ -45,7 +45,7 @@ def cmd_run(ctx, args):
     token = None
     if not args.bare:
         roots.establish(ctx, root)
-        token = generation.first(root, ctx.host)
+        token = generation.first(root, ctx.host, force=args.force)
         records._git_exclude(root)
     job = jobs.create(
         ctx, root=root, harness=harness, role=role,
@@ -576,6 +576,7 @@ def parser():
     s.add_argument("--bare", action="store_true", help="不带角色的原生会话")
     s.add_argument("--harness", help="用哪个 agent 程序，默认见 infra agent accounts")
     s.add_argument("--account", help="用哪个具名账号；省略时用该 agent 程序日常的登录")
+    s.add_argument("--force", action="store_true", help="首次建代时越过第 5 片遗留的 Task 锁和占用登记")
     s.add_argument("--continue-from", metavar="JOB", help="新开 Job 接续同一 Root 下的旧材料")
     s.set_defaults(fn=cmd_run)
 

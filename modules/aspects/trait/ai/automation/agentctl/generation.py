@@ -40,10 +40,21 @@ def replace(root, host):
     return record
 
 
-def first(root, host):
+def first(root, host, force=False):
     base = Path(root) / ".infra-agent"
     with store.locked(base, "lock"):
-        record = current(root) or replace(root, host)
+        record = current(root)
+        if record is None:
+            reservations = [p for p in [base / "task.json", *(base / "occupancy").glob("*.json")] if p.is_file()]
+            if reservations and not force:
+                owners = []
+                for path in reservations:
+                    old = store.read(path)
+                    owners.append(f"{path.name}：Job {old.get('job')}，主机 {old.get('host')}")
+                raise Refused("发现第 5 片的登记：" + "；".join(owners)
+                              + "。新程序的 stop 只清本机登记。请核实旧进程都已退出、共用 Root 的主机"
+                                "均已 switch，再用 run --force 建立第一代。")
+            record = replace(root, host)
         if record["protocol"] != PROTOCOL:
             raise Refused(f"Root {root} 的协议编号是 {record['protocol']}，请先执行 infra agent reset。")
         return record["generation"]
