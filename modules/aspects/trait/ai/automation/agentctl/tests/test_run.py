@@ -71,7 +71,7 @@ class ShowText(Case):
         self.start_job()
         self.ok("begin", "feature", run="r1")
         self.ok("spawn", "--role", "reviewer", "审阅", run="r1")
-        run_dir = self.root / ".infra-agent" / self.job / "state" / "runs" / "r2"
+        run_dir = self.root / ".infra-agent/jobs" / self.job / "runs" / "r2"
         self.ok("report", "done", run="r2", stdin="结论：有 1 处问题\n细节……\n", cwd=run_dir)
 
         out = self.ok("show", run="r1").stdout
@@ -80,7 +80,7 @@ class ShowText(Case):
         self.assertIn("r2", out)
         self.assertIn("reviewer", out)
         self.assertIn("done", out)
-        self.assertIn(str(run_dir / "report-1.md"), out)
+        self.assertIn(str(next(run_dir.glob("report-1-*.md"))), out)
         self.assertNotIn("{", out)
 
     def test_runs_without_delegation_rights_do_not_get_the_playbook_plugin(self):

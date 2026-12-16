@@ -7,7 +7,7 @@ class Report(Case):
         self.start_job()
         self.ok("begin", "feature", run="r1")
         self.ok("spawn", "--role", "reviewer", "审阅", run="r1")
-        self.run_dir = self.root / ".infra-agent" / self.job / "state" / "runs" / "r2"
+        self.run_dir = self.root / ".infra-agent/jobs" / self.job / "runs" / "r2"
 
     def run_r2(self):
         return self.json("show", run="r1")["runs"][0]

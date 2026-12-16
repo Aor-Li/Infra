@@ -11,7 +11,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import accounts, guards, jobs, launch, records, repos, restore, rex, store
+from . import accounts, generation, guards, jobs, launch, records, repos, restore, rex, store
 from .context import Refused
 
 HOLDING = {"running", "blocked", "interrupted"}
@@ -19,34 +19,38 @@ ENDED = {"exited", "closed"}  # 进程已经不在，对话续不上
 
 
 def run_dir(job, run):
-    return records.job_dir(job) / "state" / "runs" / run
+    return records.job_dir(job) / "runs" / run
+
+
+def meta_run(job, run):
+    return records.manifest_path(job).parent / "runs" / run
 
 
 def load(job, run):
-    return store.read(run_dir(job, run) / "run.json")
+    return overlay(job, store.read(meta_run(job, run) / "run.json"))
 
 
 def save(job, record):
-    store.write(run_dir(job, record["run"]) / "run.json", record)
+    store.write(meta_run(job, record["run"]) / "run.json", record)
 
 
 def all_of(job):
-    d = records.job_dir(job) / "state" / "runs"
+    d = records.manifest_path(job).parent / "runs"
     # 只认带 run.json 的子目录：只读 Run 的沙箱会在 Run 目录的上一级留下占位文件（实测是 .mcp.json）。
-    found = [store.read(p) for p in d.glob("*/run.json")] if d.exists() else []
+    found = [overlay(job, store.read(p)) for p in d.glob("*/run.json")] if d.exists() else []
     return sorted((r for r in found if r), key=lambda r: int(r["run"][1:]))
 
 
 def session_of(job, record):
     """这个 Run 的 harness 会话编号。程序预定的在记录里；由 harness 回报的（见 launch.new_session）
     写在 Run 目录的 session.json 里，以后者为准。"""
-    told = store.read(run_dir(job, record["run"]) / "session.json")
+    told = store.read(meta_run(job, record["run"]) / "session.json")
     return (told or {}).get("session") or record.get("session")
 
 
-def set_session(root, job_id, run, session):
+def set_session(job, run, session):
     """由 harness 的 hook 调用（在 Run 自己的进程里，只写 Run 目录）。"""
-    store.write(run_dir({"root": root, "job": job_id}, run) / "session.json", {"session": session})
+    store.write(meta_run(job, run) / "session.json", {"session": session})
 
 
 def alive(record):
@@ -67,9 +71,9 @@ def _attention_path(rdir):
     return Path(rdir) / "attention.json"
 
 
-def set_attention(root, job_id, run, reason):
+def set_attention(job, run, reason):
     """由 harness 的 hook 调用（在 Run 自己的进程里，只写 Run 目录）。reason 为 None 表示清除。"""
-    path = _attention_path(records.agent_dir(root) / job_id / "state" / "runs" / run)
+    path = _attention_path(meta_run(job, run))
     if reason is None:
         path.unlink(missing_ok=True)
     elif path.parent.is_dir():
@@ -80,7 +84,7 @@ def attention(job, record):
     """running 的 Run 此刻是否在等用户。只对 running 有意义：回报之后它等的是 Main Run。"""
     if record["status"] != "running":
         return None
-    found = store.read(_attention_path(run_dir(job, record["run"])))
+    found = store.read(_attention_path(meta_run(job, record["run"])))
     if not found:
         return None
     return {**found, "about": ATTENTION.get(found["reason"], found["reason"]),
@@ -96,17 +100,17 @@ def with_attention(job, records_of_job):
     return records_of_job
 
 
-def _occupancy_dir(root):
-    return records.agent_dir(root) / "occupancy"
+def _occupancy_dir(job):
+    return generation.meta(job) / "occupancy"
 
 
-def occupancy(root):
+def occupancy(job):
     """当前有效的占用登记。顺带清掉状态已不再持有的那些。调用者要持有 Root 的锁。"""
-    d = _occupancy_dir(root)
+    d = _occupancy_dir(job)
     held = []
     for p in sorted(d.glob("*.json")) if d.exists() else []:
         entry = store.read(p)
-        run = store.read(Path(entry["run_dir"]) / "run.json")
+        run = load({**job, "job": entry["job"]}, entry["run"])
         if run and run["status"] in HOLDING:
             held.append(entry)
         else:
@@ -114,9 +118,9 @@ def occupancy(root):
     return held
 
 
-def _require_free(root, access):
+def _require_free(job, access):
     """这个 Root 现在能不能再容纳一个 access 的 Run。先于任何记录检查：被拒绝的委派不留痕迹。"""
-    blockers = [o for o in occupancy(root) if access == "write" or o["access"] == "write"]
+    blockers = [o for o in occupancy(job) if access == "write" or o["access"] == "write"]
     if blockers:
         who = "、".join(f"{o['job']}/{o['run']}（{o['access']}）" for o in blockers)
         raise Refused(
@@ -128,9 +132,9 @@ def _require_free(root, access):
 def _acquire(job, run, access):
     """写下占用登记。调用者已经用 _require_free 检查过，并且把 Run 的状态存成了 running。"""
     root = job["root"]
-    store.write(_occupancy_dir(root) / f"{job['job']}-{run}.json", {
+    store.write(_occupancy_dir(job) / f"{job['job']}-{run}.json", {
         "job": job["job"], "run": run, "host": job["host"], "access": access,
-        "run_dir": str(run_dir(job, run)), "since": time.time(),
+        "run_dir": str(meta_run(job, run)), "since": time.time(),
     })
 
 
@@ -182,11 +186,11 @@ def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False, harn
     devenv, _ = launch.activation(ctx, workdir, elsewhere=_elsewhere(acct))
     records.ensure(ctx, job)
 
-    with store.locked(records.agent_dir(root)):
+    with generation.locked(job):
         m = records.manifest(job)
         live = sum(r["status"] not in ENDED for r in all_of(job))
         over = guards.check(ctx, m, live=live, over_limit=over_limit)
-        _require_free(root, access)
+        _require_free(job, access)
         first = _round(root, access, 1, ticket)
 
         run = f"r{m.get('next_run', 2)}"
@@ -195,8 +199,9 @@ def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False, harn
         store.write(records.manifest_path(job), m)
 
         rdir = run_dir(job, run)
-        rdir.mkdir(parents=True)
-        _occupancy_dir(root).mkdir(exist_ok=True)
+        rdir.mkdir()
+        meta_run(job, run).mkdir()
+        _occupancy_dir(job).mkdir(exist_ok=True)
         session = launch.new_session(entry)
         record = {
             "run": run, "job": job["job"], "role": role, "access": access,
@@ -205,7 +210,7 @@ def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False, harn
             "ticket": ticket, "started": first["started"], "devenv": devenv,
             "rounds": [first], "reports": [],
             # 第一次进入 pane 时交给 harness 的初始输入；launched 之后再进入就是接回
-            "launched": False,
+            "publication": uuid.uuid4().hex, "launched": False,
             "prompt": (
                 f"你是 Job {job['job']} 的 Delegated Run {run}，Role 是 {role}。\n"
                 f"Root：{root}\nWorkdir：{workdir}\n本 Run 的目录：{rdir}\n"
@@ -226,13 +231,13 @@ def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False, harn
         window, block = rex.new_window(title, cwd=cwd, argv=[*restore.ENTRY, f"{job['job']}/{run}"])
     except Refused as e:
         # 记录和占用登记已经写下而标签页没开出来：没有 pane 也没有进程，对账永远看不出它已经不在。
-        with store.locked(records.agent_dir(root)):
+        with generation.locked(job):
             record["status"] = "exited"
             save(job, record)
             records.journal(job, "run-exited", run=run, reason="标签页没有开出来")
-            occupancy(root)
+            occupancy(job)
         raise Refused(f"{e}\n这次委派记为 {run}（exited），占用登记已释放；排除原因后重新 spawn。")
-    with store.locked(records.agent_dir(root)):
+    with generation.locked(job):
         record = load(job, run)  # 标签页里的进程可能已经登记了自己
         record.setdefault("window", window)
         record.setdefault("block", block)
@@ -253,7 +258,7 @@ def enter(ctx, job, run):
     """
     root = Path(job["root"])
     catalog = ctx.catalog
-    with store.locked(records.agent_dir(root)):
+    with generation.locked(job):
         record = load(job, run)
         if record is None:
             raise Refused(f"Job {job['job']} 里没有 Run {run}。")
@@ -272,7 +277,7 @@ def enter(ctx, job, run):
         before = record["status"]
         if not first and before in ("running", "exited", "interrupted"):
             if before == "exited":
-                _require_free(root, record["access"])
+                _require_free(job, record["access"])
             record["status"] = "interrupted"
         rdir = run_dir(job, run)
         cwd = rdir if spec["cwd"] == "run_dir" else Path(record["workdir"])
@@ -288,7 +293,7 @@ def enter(ctx, job, run):
         save(job, record)
         if before == "exited":
             _acquire(job, run, record["access"])
-        set_attention(root, job["job"], run, None)
+        set_attention(job, run, None)
         records.journal(job, "run-started" if first else "run-resumed", run=run,
                         status=record["status"])
     return record, argv, cwd, env
@@ -304,7 +309,7 @@ def send(ctx, job, run, message, over_limit=False):
     两种情况它都回到 running，必须再次 report。"""
     reconcile(ctx, job)
     root = job["root"]
-    with store.locked(records.agent_dir(root)):
+    with generation.locked(job):
         record = load(job, run)
         if record is None:
             raise Refused(f"Job {job['job']} 里没有 Run {run}。")
@@ -323,14 +328,15 @@ def send(ctx, job, run, message, over_limit=False):
         if new_round:
             m = records.manifest(job)
             over = guards.check(ctx, m, round=record["round"], over_limit=over_limit)
-            _require_free(root, record["access"])
+            _require_free(job, record["access"])
             record["rounds"].append(_round(root, record["access"], record["round"] + 1, message))
             guards.count(m)
             store.write(records.manifest_path(job), m)
             record["round"] += 1
         record["status"] = "running"
+        record["publication"] = uuid.uuid4().hex
         save(job, record)
-        set_attention(root, job["job"], run, None)
+        set_attention(job, run, None)
         if new_round:
             _acquire(job, run, record["access"])
 
@@ -350,10 +356,11 @@ def send(ctx, job, run, message, over_limit=False):
     return record
 
 
-def report(root, job_id, run, verdict, body):
+def report(job, run, verdict, body):
     """Delegated Run 回报这一轮的结果。只写它自己的 Run 目录（见本文件开头）。"""
-    rdir = records.agent_dir(root) / job_id / "state" / "runs" / run
-    record = store.read(rdir / "run.json")
+    root, job_id = job["root"], job["job"]
+    rdir = run_dir(job, run)
+    record = load(job, run)
     if record is None:
         raise Refused(f"找不到 Run {job_id}/{run} 的记录：{rdir}")
     if record["status"] != "running":
@@ -361,11 +368,11 @@ def report(root, job_id, run, verdict, body):
             f"Run {run} 当前是 {record['status']}，不在 running，不能回报。"
             "如果 Main Run 发来了新的指令，新一轮开始后再回报。"
         )
-    earlier = sum(r["round"] == record["round"] for r in record["reports"])  # 同一轮里 blocked 之后再回报
-    suffix = f"-{earlier + 1}" if earlier else ""
-    evidence = rdir / f"report-{record['round']}{suffix}.md"
+    receipt = uuid.uuid4().hex
+    evidence = rdir / f"report-{record['round']}-{receipt}.md"
     evidence.write_text(body)
     entry = {
+        "id": receipt, "generation": job["generation"], "job": job_id, "run": run,
         "round": record["round"], "verdict": verdict,
         "evidence": str(evidence), "time": time.time(),
     }
@@ -376,10 +383,21 @@ def report(root, job_id, run, verdict, body):
             "repos": repos.moved(record["rounds"][-1]["heads"], now["heads"]),
             "uncommitted": sorted(now["dirty"]),
         }
-    record["status"] = verdict
-    record["reports"].append(entry)
-    store.write(rdir / "run.json", record)
-    _attention_path(rdir).unlink(missing_ok=True)
+    generation.check(job)
+    if not store.publish(rdir / f"report-{record['publication']}.json", entry):
+        evidence.unlink()
+        raise Refused("这一轮已经回报。")
+    return record
+
+
+def overlay(job, record):
+    if record and record["status"] == "running":
+        path = run_dir(job, record["run"]) / f"report-{record['publication']}.json"
+        entry = store.read(path)
+        if entry and (entry["generation"], entry["job"], entry["run"], entry["round"]) == (
+                job["generation"], job["job"], record["run"], record["round"]):
+            record["status"] = entry["verdict"]
+            record["reports"].append(entry)
     return record
 
 
@@ -390,7 +408,7 @@ def reconcile(ctx, job):
     if not records.manifest_path(job).exists():
         return
     owner = job["host"] == ctx.host
-    with store.locked(records.agent_dir(root)):
+    with generation.locked(job):
         m = records.manifest(job)
         seen = m.setdefault("journaled_reports", {})
         for record in all_of(job):
@@ -402,12 +420,14 @@ def reconcile(ctx, job):
                         record["status"] = "exited"
                         save(job, record)
                         records.journal(job, "run-exited", run=run)
+            if len(record["reports"]) > seen.get(run, 0):
+                save(job, record)
             for report in record["reports"][seen.get(run, 0):]:
                 records.journal(job, "run-reported", run=run,
                                 verdict=report["verdict"], round=report["round"])
             seen[run] = len(record["reports"])
         store.write(records.manifest_path(job), m)
-        occupancy(root)
+        occupancy(job)
 
 
 def wait(ctx, job, run_ids, timeout=None):
@@ -433,7 +453,7 @@ def wait(ctx, job, run_ids, timeout=None):
             found = attention(job, r) if r["run"] in run_ids else None
             if found and not found.get("told") and time.time() - found["since"] >= grace(r):
                 waiting.append({"run": r["run"], **found})
-                path = _attention_path(run_dir(job, r["run"]))
+                path = _attention_path(meta_run(job, r["run"]))
                 store.write(path, {"reason": found["reason"], "since": found["since"], "told": True})
         if changed or waiting:
             return {"changed": changed, "attention": waiting, "timeout": False}
@@ -451,7 +471,7 @@ def review_state(job, records_of_job):
     root = job["root"]
     now = None
     writers = []
-    for p in records.agent_dir(root).glob("*/state/runs/*/run.json"):
+    for p in (generation.meta(job) / "jobs").glob("*/runs/*/run.json"):
         other = store.read(p)
         if other and other["access"] == "write":
             writers += [(other, r["started"]) for r in other.get("rounds", [])]
@@ -491,8 +511,8 @@ def close(ctx, job, run_ids, force=False):
         targets.append(record)
     for record in targets:
         end(job, record, "closed")
-    with store.locked(records.agent_dir(job["root"])):
-        occupancy(job["root"])
+    with generation.locked(job):
+        occupancy(job)
 
 
 def end(job, record, status):
@@ -506,22 +526,22 @@ def end(job, record, status):
     records.journal(job, f"run-{status}", run=record["run"])
 
 
-def unlock_preview(root):
-    d = _occupancy_dir(root)
+def unlock_preview(job):
+    d = _occupancy_dir(job)
     return [store.read(p) for p in sorted(d.glob("*.json"))] if d.exists() else []
 
 
-def unlock(root):
+def unlock(job):
     """强制清除这个 Root 的占用登记和 Task 锁，不看状态、不看归属主机。"""
     from . import tasks
-    with store.locked(records.agent_dir(root)):
-        for p in _occupancy_dir(root).glob("*.json"):
+    with generation.locked(job):
+        for p in _occupancy_dir(job).glob("*.json"):
             p.unlink()
-        held = store.read(tasks.lock_path(root))
+        held = store.read(tasks.lock_path(job))
         if held:
-            mp = records.agent_dir(root) / held["job"] / "state" / "manifest.json"
+            mp = records.manifest_path({**job, "job": held["job"]})
             m = store.read(mp)
             if m and m["tasks"]:
                 m["tasks"][-1].update(status="abandoned", ended=time.time(), unlocked=True)
                 store.write(mp, m)
-            tasks.lock_path(root).unlink()
+            tasks.lock_path(job).unlink()

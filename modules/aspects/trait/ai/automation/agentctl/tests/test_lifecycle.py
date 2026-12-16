@@ -9,7 +9,7 @@ class WithReviewer(Case):
         self.start_job()
         self.ok("begin", "feature", run="r1")
         self.ok("spawn", "--role", "reviewer", "a", run="r1")
-        self.run_dir = self.root / ".infra-agent" / self.job / "state" / "runs" / "r2"
+        self.run_dir = self.root / ".infra-agent/jobs" / self.job / "runs" / "r2"
 
     def shown(self):
         return self.json("show", self.job)
@@ -59,7 +59,7 @@ class Stop(WithReviewer):
         self.assertEqual(shown["occupancy"], [])
         self.assertEqual(shown["task"]["status"], "abandoned")
         self.assertIn(["window", "close", "window:w1"], self.rex_calls())
-        self.assertTrue((self.run_dir / "run.json").exists())
+        self.assertTrue((self.job_meta() / "runs/r2/run.json").exists())
         # Task 锁已释放：另一个 Job 可以在这个 Root 开始任务
         other = self.start_job()
         self.ok("begin", "fix", run="r1", job=other)

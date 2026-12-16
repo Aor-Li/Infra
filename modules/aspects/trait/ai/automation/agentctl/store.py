@@ -36,3 +36,19 @@ def locked(directory, name=".lock"):
     with open(directory / name, "a") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         yield
+
+
+def publish(path, data):
+    """原子地发布完整文件，已有发布者时保留其结果。"""
+    path = Path(path)
+    fd, tmp = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f, ensure_ascii=False)
+        try:
+            os.link(tmp, path)
+        except FileExistsError:
+            return False
+        return True
+    finally:
+        os.unlink(tmp)

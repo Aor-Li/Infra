@@ -38,7 +38,7 @@
           fi
           export CC_HOSTNAME
           pass=()
-          for v in INFRA_AGENT_JOB INFRA_AGENT_RUN INFRA_AGENT_ROOT \
+          for v in INFRA_AGENT_GENERATION INFRA_AGENT_JOB INFRA_AGENT_RUN INFRA_AGENT_ROOT \
             REX_SESSION REX_BLOCK REX_BIN_DIR TERM_PROGRAM TERM_PROGRAM_VERSION COLORTERM; do
             [ -n "''${!v:-}" ] && pass+=(-e "$v=''${!v}")
           done

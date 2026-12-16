@@ -7,7 +7,7 @@ import unicodedata
 import uuid
 from pathlib import Path
 
-from . import accounts, jobs, launch, records, repos, restore, rex, roots, runs, store, tasks
+from . import accounts, generation, jobs, launch, records, repos, restore, rex, roots, runs, store, tasks
 from . import records as records_mod
 from .context import Context, Refused
 
@@ -29,14 +29,19 @@ def cmd_run(ctx, args):
     activation = launch.activation(ctx, ctx.cwd, inherited=True)  # 激活失败就不登记 Job
     session = launch.new_session(entry)
     root = ctx.cwd if args.bare else repos.worktree_root(ctx.cwd)
+    token = None
     if not args.bare:
         roots.establish(ctx, root)
+        token = generation.first(root, ctx.host)
         records._git_exclude(root)
     job = jobs.create(
         ctx, root=root, harness=harness, role=role,
-        delegates=spec["delegates"], session=session, account=args.account,
+        delegates=spec["delegates"], session=session, account=args.account, token=token,
     )
     job["workdir"] = str(ctx.cwd)
+    if token:
+        with generation.locked(job):
+            records.ensure(ctx, job)
     exec_main(ctx, entry, job, activation)
 
 
@@ -49,7 +54,7 @@ def exec_main(ctx, entry, job, activation=None, resume=False):
     env = accounts.environment(ctx, name, acct)
     job["devenv"], wrap = activation or launch.activation(ctx, workdir, inherited=ctx.cwd == Path(workdir))
     argv = wrap + launch.executable(ctx, job, acct, workdir, launch.command(
-        entry, job["role"], session=job["session"], resume=resume, root=root, workdir=workdir))
+        entry, job["role"], session=job["session"], resume=resume, root=root, workdir=workdir, run_dir=str(records.job_dir(job) / "runs/r1")))
     job["catalog"] = jobs.hold(ctx, job)  # 只供排查：接回时一律用当时的 generation
     jobs.mark_main(ctx, job)
     become(ctx, job, "r1", argv, workdir, target=job["job"], env=env)
@@ -189,9 +194,9 @@ def cmd_stop(ctx, args):
         raise Refused(f"还有没结束的 Delegated Run：{who}。等它们回报，或加 --force 终止它们。")
     for record in runs.all_of(job):
         runs.end(job, record, "exited" if record["status"] in runs.HOLDING else "closed")
-    if records.agent_dir(job["root"]).is_dir():
-        with store.locked(records.agent_dir(job["root"])):
-            runs.occupancy(job["root"])
+    if job.get("generation"):
+        with generation.locked(job):
+            runs.occupancy(job)
             tasks.release(job)
         records.journal(job, "job-stopped")
     job["status"] = "stopped"
@@ -205,8 +210,12 @@ def cmd_unlock(ctx, args):
     root = jobs.find_root(ctx.cwd)
     if root is None:
         raise Refused(f"{ctx.cwd} 不在任何 Root 之内，没有可清除的登记。")
-    cleared = runs.unlock_preview(root)
-    task = store.read(tasks.lock_path(root))
+    job = {"root": root, **(generation.current(root) or {})}
+    if not job.get("generation"):
+        raise Refused("没有当前代")
+    generation.check(job)
+    cleared = runs.unlock_preview(job)
+    task = store.read(tasks.lock_path(job))
     print(f"Root：{root}")
     if task:
         print(f"  Task 锁：{task['playbook']}（Job {task['job']}，主机 {task['host']}）")
@@ -218,7 +227,7 @@ def cmd_unlock(ctx, args):
     print("清除后，别的 Run 可以在仍有 agent 工作的 Root 上启动。输入 yes 确认：", end="", flush=True)
     if sys.stdin.readline().strip() != "yes":
         raise Refused("没有确认，什么都没有改动。")
-    runs.unlock(root)
+    runs.unlock(job)
     print("已清除。")
 
 
@@ -227,7 +236,7 @@ def cmd_list(ctx, args):
     root = jobs.find_root(ctx.cwd)
     if root:  # 当前 Root 下由别的主机启动的 Job
         known = {r["job"] for r in records}
-        for d in sorted(records_mod.agent_dir(root).iterdir()):
+        for d in sorted((records_mod.agent_dir(root) / "jobs").glob("*")):
             other = jobs.from_root(root, d.name) if d.is_dir() and d.name not in known else None
             if other:
                 records.append(other)
@@ -349,13 +358,22 @@ def cmd_send(ctx, args):
     note_untracked(record)
 
 
+def env_job(ctx):
+    token = ctx.environ.get("INFRA_AGENT_GENERATION")
+    if not token:
+        raise Refused("当前 Run 没有代号。")
+    job = {"root": ctx.root, "generation": token, "job": ctx.job}
+    generation.check(job)
+    return job
+
+
 def cmd_attention(ctx, args):
     """由 harness 的 hook 调用，不在 `infra` 的动作表里。不是 Delegated Run 就什么都不做；
     任何情况都不让 hook 失败。"""
     try:
         if ctx.is_delegated and ctx.root and ctx.job:
-            runs.set_attention(ctx.root, ctx.job, ctx.run, None if args.reason == "clear" else args.reason)
-    except OSError:
+            runs.set_attention(env_job(ctx), ctx.run, None if args.reason == "clear" else args.reason)
+    except (OSError, Refused):
         pass
 
 
@@ -363,20 +381,20 @@ def cmd_session(ctx, args):
     """由 harness 的 hook 调用：回报这个 Run 的会话编号。不是受管 Run 就什么都不做，也不让 hook 失败。"""
     try:
         if ctx.is_delegated and ctx.root and ctx.job:
-            runs.set_session(ctx.root, ctx.job, ctx.run, args.session)
+            runs.set_session(env_job(ctx), ctx.run, args.session)
         elif ctx.is_main and ctx.job:
             job = jobs.load(ctx, ctx.job)
             if job and job.get("session") != args.session:
                 job["session"] = args.session
                 jobs.save(ctx, job)
-    except OSError:
+    except (OSError, Refused):
         pass
 
 
 def cmd_report(ctx, args):
     if not ctx.is_delegated:
         raise Refused("report 只能由 Delegated Run 调用，用来回报它这一轮的结果。")
-    run = runs.report(ctx.root, ctx.job, ctx.run, args.verdict, sys.stdin.read())
+    run = runs.report(env_job(ctx), ctx.run, args.verdict, sys.stdin.read())
     print(f"已回报：{run['run']} {args.verdict}")
 
 
@@ -402,9 +420,9 @@ def cmd_show(ctx, args):
     else:
         view = {**job, "task": tasks.current(job), "occupancy": [],
                 "runs": runs.with_attention(job, runs.review_state(job, runs.all_of(job)))}
-        if records.agent_dir(job["root"]).is_dir():
-            with store.locked(records.agent_dir(job["root"])):
-                view["occupancy"] = runs.occupancy(job["root"])
+        if job.get("generation"):
+            with generation.locked(job):
+                view["occupancy"] = runs.occupancy(job)
     emit(args, view, render_run(view) if run else render_job(view))
 
 

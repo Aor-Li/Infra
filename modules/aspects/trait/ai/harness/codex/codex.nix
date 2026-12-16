@@ -248,6 +248,7 @@
             "-c"
             "developer_instructions=${literal (builtins.toJSON text)}"
           ]
+          ++ lib.optionals (!read) [ "--add-dir" "{run_dir}" ]
           ++ lib.optionals read readOnly
           ++ lib.optionals (role.approval == "ask") [
             "-a"

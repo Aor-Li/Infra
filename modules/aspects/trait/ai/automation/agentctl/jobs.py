@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import store
+from . import generation, store
 
 
 def path(ctx, job):
@@ -43,9 +43,10 @@ def new_id(ctx, root):
         return job
 
 
-def create(ctx, *, root, harness, role, delegates, session, account=None):
+def create(ctx, *, root, harness, role, delegates, session, account=None, token=None):
     record = {
         "job": new_id(ctx, root),
+        "generation": token, "bare": role is None,
         "root": str(root),
         "host": ctx.host,
         "harness": harness,
@@ -72,7 +73,10 @@ def find_root(cwd):
 
 def from_root(root, job):
     """别的主机启动的 Job：本机没有登记，从 Root 下的记录读它的身份。"""
-    m = store.read(root / ".infra-agent" / job / "state" / "manifest.json")
+    current = generation.current(root)
+    if not current or current["protocol"] != generation.PROTOCOL:
+        return None
+    m = store.read(generation.meta({"root": root, **current}) / "jobs" / job / "manifest.json")
     if m is None:
         return None
     return {**m, "delegates": [], "status": "remote"}

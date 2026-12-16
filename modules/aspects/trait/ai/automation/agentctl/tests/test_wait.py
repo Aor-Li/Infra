@@ -13,7 +13,7 @@ class Wait(Case):
         self.ok("spawn", "--role", "reviewer", "b", run="r1")
 
     def report(self, run, verdict):
-        run_dir = self.root / ".infra-agent" / self.job / "state" / "runs" / run
+        run_dir = self.root / ".infra-agent/jobs" / self.job / "runs" / run
         self.ok("report", verdict, run=run, stdin="x", cwd=run_dir)
 
     def test_wait_returns_when_any_listed_run_reports(self):
@@ -28,7 +28,7 @@ class Wait(Case):
         self.assertEqual(json.loads(out), {"changed": [{"run": "r3", "status": "done"}], "attention": [], "timeout": False})
 
     def test_stray_files_beside_the_run_directories_are_ignored(self):
-        runs = self.root / ".infra-agent" / self.job / "state" / "runs"
+        runs = self.root / ".infra-agent/jobs" / self.job / "runs"
         (runs / ".mcp.json").write_text("")
         (runs / "scratch").mkdir()
 

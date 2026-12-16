@@ -13,7 +13,7 @@ class Spawn(Case):
         self.assertEqual(out.strip(), "r2")
         (call,) = self.rex_calls()
         head, command = call[: call.index("--")], call[call.index("--") + 1:]
-        run_dir = self.root / ".infra-agent" / self.job / "state" / "runs" / "r2"
+        run_dir = self.root / ".infra-agent/jobs" / self.job / "runs" / "r2"
         self.assertEqual(head[:2], ["window", "new"])
         self.assertTrue(head[2].startswith("reviewer·"))
         self.assertIn("--focus=false", head)
@@ -95,4 +95,4 @@ class SpawnWithoutTask(Case):
     def test_first_spawn_creates_the_record_dir(self):
         job = self.start_job()
         self.ok("spawn", "--role", "reviewer", "x", run="r1")
-        self.assertTrue((self.root / ".infra-agent" / job / "state" / "runs" / "r2").is_dir())
+        self.assertTrue((self.root / ".infra-agent/jobs" / job / "runs" / "r2").is_dir())

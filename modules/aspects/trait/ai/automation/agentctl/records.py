@@ -8,7 +8,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import store
+from . import generation, store
 
 DIR = ".infra-agent"
 
@@ -18,11 +18,11 @@ def agent_dir(root):
 
 
 def job_dir(job):
-    return agent_dir(job["root"]) / job["job"]
+    return agent_dir(job["root"]) / "jobs" / job["job"]
 
 
 def manifest_path(job):
-    return job_dir(job) / "state" / "manifest.json"
+    return generation.meta(job) / "jobs" / job["job"] / "manifest.json"
 
 
 def manifest(job):
@@ -31,7 +31,7 @@ def manifest(job):
 
 def journal(job, event, **data):
     store.append(
-        job_dir(job) / "state" / "journal.jsonl",
+        manifest_path(job).with_name("journal.jsonl"),
         {"time": time.time(), "event": event, **data},
     )
 
@@ -40,11 +40,15 @@ def ensure(ctx, job):
     """在 Root 下建立这个 Job 的记录目录，并让 git 忽略 .infra-agent/。"""
     if manifest_path(job).exists():
         return
-    manifest_path(job).parent.mkdir(parents=True, exist_ok=True)
+    manifest_path(job).parent.mkdir()
+    (manifest_path(job).parent / "runs").mkdir()
+    job_dir(job).mkdir()
+    (job_dir(job) / "runs").mkdir()
+    (job_dir(job) / "runs/r1").mkdir()
     store.write(manifest_path(job), {
         "job": job["job"], "host": job["host"], "root": job["root"],
         "harness": job["harness"], "role": job["role"], "session": job["session"],
-        "tasks": [],
+        "generation": job["generation"], "tasks": [],
     })
     journal(job, "job-recorded")
 

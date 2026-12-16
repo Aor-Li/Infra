@@ -15,7 +15,7 @@ class Guards(Case):
         self.ok("begin", "feature", run="r1")
 
     def journal(self):
-        p = self.root / ".infra-agent" / self.job / "state" / "journal.jsonl"
+        p = self.job_meta() / "journal.jsonl"
         return [json.loads(l) for l in p.read_text().splitlines()]
 
     def reviewer(self, *flags):

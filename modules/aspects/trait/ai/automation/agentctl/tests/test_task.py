@@ -7,7 +7,7 @@ class Begin(Case):
 
         self.ok("begin", "feature", run="r1")
 
-        self.assertTrue((self.root / ".infra-agent" / job).is_dir())
+        self.assertTrue((self.root / ".infra-agent/jobs" / job).is_dir())
         exclude = (self.root / ".git/info/exclude").read_text().splitlines()
         self.assertIn("/.infra-agent/", exclude)
         shown = self.json("show", run="r1")

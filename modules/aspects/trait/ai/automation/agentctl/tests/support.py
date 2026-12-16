@@ -79,6 +79,11 @@ class Case(unittest.TestCase):
         if rex:
             env["REX_BLOCK"] = block
         if run:
+            for launch in self.launches():
+                identity = launch["env"]
+                if identity.get("INFRA_AGENT_JOB") == (job or self.job) and "INFRA_AGENT_GENERATION" in identity:
+                    env.setdefault("INFRA_AGENT_GENERATION", identity["INFRA_AGENT_GENERATION"])
+                    break
             env["INFRA_AGENT_RUN"] = run
             env["INFRA_AGENT_JOB"] = job or self.job
             env["INFRA_AGENT_ROOT"] = str(root or self.root)
@@ -173,8 +178,12 @@ class Case(unittest.TestCase):
             time.sleep(0.05)
         self.fail("harness 没有启动：" + p.communicate(timeout=5)[1])
 
+    def job_meta(self):
+        token = json.loads((self.root / ".infra-agent/current").read_text())["generation"]
+        return self.root / ".infra-agent/meta" / token / "jobs" / self.job
+
     def dir_of(self, run):
-        return self.root / ".infra-agent" / self.job / "state" / "runs" / run
+        return self.root / ".infra-agent/jobs" / self.job / "runs" / run
 
     def set_block(self, block, state):
         p = self.rexdir / "blocks.json"
