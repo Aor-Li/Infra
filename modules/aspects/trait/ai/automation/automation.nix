@@ -1,7 +1,7 @@
 # 关掉它你会失去：受管 Run——`infra agent` 背后的程序 agentctl、Playbook 与运行协议。
 #
 # 状态：第 1 片（只读贯通）到第 5 片（Codex 当 Main Run）已实现并验收；其余按文末的分片进行。为什么这样设计、否掉了哪些方案见 docs/adr/0003-managed-agent-execution.md。
-# 2026-12-15 定下一次修订（流程改由 Role 组织、委派放开深度），同日按四轮外部审阅调整，尚未实现：下面各节
+# 2026-12-15 定下一次修订（流程改由 Role 组织、委派放开深度），同日按外部审阅调整；第 5b 片已实现、验收中，后续切片尚未实现。下面各节
 # 仍然描述现有代码的行为，修订后的规则写在文末「修订」一段，第 5b 到第 8 片各自实现时再把对应的小节改过去。
 #
 # ── 术语 ──────────────────────────────────────────────────────────────────────────────────────
@@ -244,7 +244,8 @@
 #                探测结果见 ../harness/codex/codex.nix；程序一侧没有改动。第 3 层顺带补上了第 4 片的一项：
 #                Codex 的只读沙箱拦下了一次真实写入（Read-only file system）。仍然没验到的：Codex 上的确认框
 #                标记——reviewer 按 Role 说明拒绝申请提升权限，确认框没有出现
-#   5b 换代      未开始。规则见下面「修订」的「meta 与任务材料」和「换代」。带 Role 的 run 启动时就在 Root 下
+#   5b 换代      已实现，验收中。本机通过独立程序包换代、迟到写入、旧版现场回放和协议格式负例。
+#                待验 activationPackage 配真实 Rex、真实 harness、Lustre 双节点锁。规则见下面「修订」的「meta 与任务材料」和「换代」。带 Role 的 run 启动时就在 Root 下
 #                建这一代的 meta 和 Job 的材料目录（记录目录、嵌套检查、info/exclude 随之从第 6 片提前到这里）；
 #                meta 与任务材料分开存放，Run 目录里只留本代专用的结构化回报；协议编号；按代号拼 meta 路径；
 #                重置与接续；第一次部署的旧现场检查；Root 取工作区顶层，bare 顶层拒绝；嵌套按目录、反向查 Root
@@ -850,9 +851,14 @@
       program = pkgs.writeShellApplication {
         name = "agentctl";
         text = ''
+          export INFRA_AGENT_BUILD=${package}
           export INFRA_AGENT_CATALOG="''${INFRA_AGENT_CATALOG:-${catalog}}"
           export INFRA_AGENT_STATE="''${INFRA_AGENT_STATE:-${config.aor.agent.stateDir}}"
-          ${lib.optionalString (limits.sharedAccounts != null) "export INFRA_AGENT_SHARED_ACCOUNTS=${lib.escapeShellArg limits.sharedAccounts}"}
+          ${lib.optionalString (limits.sharedAccounts != null) ''
+            if [ -z "''${INFRA_AGENT_SHARED_ACCOUNTS:-}" ]; then
+              export INFRA_AGENT_SHARED_ACCOUNTS=${lib.escapeShellArg limits.sharedAccounts}
+            fi
+          ''}
           exec ${run} "$@"
         '';
       };

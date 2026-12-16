@@ -63,16 +63,13 @@ def establish(ctx, root):
             if root in other.parents or other in root.parents:
                 raise Refused(f"{root} 和已登记的 Root {other} 嵌套（主机 {entry['host']}）。")
         mine = next((e for e in entries if e["root"] == str(root) and e["host"] == ctx.host), None)
-        if mine is None:
+        if mine is None or mine["pending"] is not None:
             entries.append({"root": str(root), "host": ctx.host, "pending": jobs.this_process(ctx),
                             "device": _device(root)})
         store.write(table, entries)
 
     (root / ".infra-agent").mkdir(exist_ok=True)
     with store.locked(registry):
-        entries = store.read(table)
-        for entry in entries:
-            if entry["root"] == str(root) and entry["host"] == ctx.host:
-                entry["pending"] = None
-                entry["device"] = _device(root)
+        entries = [e for e in store.read(table) if (e["host"], e["root"]) != (ctx.host, str(root))]
+        entries.append({"root": str(root), "host": ctx.host, "pending": None, "device": _device(root)})
         store.write(table, entries)

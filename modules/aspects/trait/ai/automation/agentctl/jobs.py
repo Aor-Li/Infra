@@ -1,4 +1,4 @@
-"""本机的 Job 登记：<状态目录>/host/<主机名>/jobs/<job>.json。run 只写这里，不碰 Root。"""
+"""本机的 Job 登记：<状态目录>/host/<主机名>/jobs/<job>.json。"""
 import os
 import secrets
 import shutil
@@ -28,7 +28,7 @@ def all_local(ctx):
     return sorted(records, key=lambda r: r["created"])
 
 
-def new_id(ctx, root):
+def new_id(ctx, root, reserve_materials=False):
     reserved = ctx.state / "ids"
     reserved.mkdir(parents=True, exist_ok=True)
     materials = Path(root) / ".infra-agent" / "jobs"
@@ -40,13 +40,19 @@ def new_id(ctx, root):
             (reserved / job).touch(exist_ok=False)
         except FileExistsError:
             continue
+        if reserve_materials:
+            try:
+                (materials / job).mkdir()
+            except FileExistsError:
+                continue
         return job
 
 
 def create(ctx, *, root, harness, role, delegates, session, account=None, token=None):
     record = {
-        "job": new_id(ctx, root),
+        "job": new_id(ctx, root, reserve_materials=token is not None),
         "generation": token, "bare": role is None,
+        "build": ctx.environ.get("INFRA_AGENT_BUILD"),
         "root": str(root),
         "host": ctx.host,
         "harness": harness,

@@ -1,8 +1,9 @@
 import json
-from pathlib import Path
+import re
+import shutil
 
 from agentctl.generation import PROTOCOL
-from .support import Case, HERE
+from .support import Case, HERE, PKG_PARENT
 
 
 class Protocol(Case):
@@ -20,13 +21,19 @@ class Protocol(Case):
         self.assertEqual(run["status"], "done")
         self.assertEqual([(r["round"], r["verdict"]) for r in run["reports"]], [(1, "blocked"), (1, "done")])
         published = self.dir_of("r2") / f"report-{run['publication']}.json"
-        def shape(value):
+        def canonical(value):
             if isinstance(value, dict):
-                return {k.replace(str(self.root), "<Root>"): shape(v) for k, v in value.items()}
+                return {canonical(k): canonical(v) for k, v in value.items()}
             if isinstance(value, list):
-                return [shape(v) for v in value]
-            return type(value).__name__
-        return {name: shape(json.loads(path.read_text())) for name, path in {
+                return [canonical(v) for v in value]
+            if isinstance(value, str):
+                value = value.replace(str(self.root), "/sample/project").replace(self.job, "j000000000000000000000001")
+                value = re.sub(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", "<session>", value)
+                return re.sub(r"[0-9a-f]{32}", "<token>", value)
+            if isinstance(value, float):
+                return 1700000000.0
+            return value
+        return {name: canonical(json.loads(path.read_text())) for name, path in {
             "manifest": job / "manifest.json", "run": job / "runs/r2/run.json", "report": published,
             "task": job.parent.parent / "task.json", "current": self.root / ".infra-agent/current",
         }.items()}
@@ -36,8 +43,6 @@ class Protocol(Case):
         self.assertEqual(expected, self.sample())
 
     def test_other_builds_can_reuse_or_replace_a_generation(self):
-        import shutil
-        from .support import PKG_PARENT
         packages = {}
         for name in ("first", "compatible", "next"):
             parent = self.tmp / name

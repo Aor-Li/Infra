@@ -2,6 +2,7 @@
 import time
 import uuid
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 
 from . import store
@@ -12,6 +13,13 @@ PROTOCOL = 1
 
 def current(root):
     return store.read(Path(root) / ".infra-agent/current")
+
+
+def describe(record):
+    if not record:
+        return "找不到 current"
+    created = datetime.fromtimestamp(record["created"], timezone.utc).isoformat(timespec="seconds")
+    return f"代号 {record['generation']}，协议 {record['protocol']}，由 {record['host']} 于 {created} 建立"
 
 
 def meta(job):
@@ -66,7 +74,9 @@ def status(job):
     if not job.get("generation"):
         return "legacy", None
     record = current(job["root"])
-    if not record or record["generation"] != job["generation"]:
+    if not record:
+        return "unavailable", None
+    if record["generation"] != job["generation"]:
         return "obsolete", record
     if record["protocol"] != PROTOCOL:
         return "incompatible", record
@@ -75,6 +85,8 @@ def status(job):
 
 def check(job):
     state, _ = status(job)
+    if state == "unavailable":
+        raise Refused("无法读取 Root 的 current，请确认工作区的挂载。")
     if state in ("obsolete", "legacy"):
         raise Refused("这个 Job 属于已经失效的一代。")
     if state == "incompatible":

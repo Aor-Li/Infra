@@ -1,5 +1,6 @@
 """infra agent 的各个动作。每次调用是一个短命进程。"""
 import argparse
+from contextlib import nullcontext
 import json
 import os
 import re
@@ -50,13 +51,14 @@ def cmd_run(ctx, args):
         roots.establish(ctx, root)
         token = generation.first(root, ctx.host, force=args.force)
         records._git_exclude(root)
-    job = jobs.create(
-        ctx, root=root, harness=harness, role=role,
-        delegates=spec["delegates"], session=session, account=args.account, token=token,
-    )
-    job["workdir"] = str(ctx.cwd)
-    if token:
-        with generation.locked(job):
+    scope = {"root": root, "generation": token}
+    with generation.locked(scope) if token else nullcontext():
+        job = jobs.create(
+            ctx, root=root, harness=harness, role=role, delegates=spec["delegates"],
+            session=session, account=args.account, token=token,
+        )
+        job["workdir"] = str(ctx.cwd)
+        if token:
             records.ensure(ctx, job)
     if prompt:
         prompt += f" 新产出写入 {records.job_dir(job)}。"
@@ -213,8 +215,8 @@ def cmd_stop(ctx, args):
         path = jobs.path(ctx, job["job"])
         if path.exists():
             with store.locked(path.parent):
-                path.unlink(missing_ok=True)
                 jobs.release(ctx, job)
+                path.unlink(missing_ok=True)
         print(f"已清除本机登记：{job['job']}。Root 中的旧文件保留。")
         return
     owned(ctx, job, "stop")
@@ -249,8 +251,7 @@ def cmd_reset(ctx, args):
     if not before:
         raise Refused("这个目录没有可重置的一代。")
     base = records.agent_dir(root)
-    print(f"Root：{root}\n当前代号：{before['generation']}，协议编号：{before['protocol']}，"
-          f"建立主机：{before['host']}，建立时间：{before['created']}。\n任务材料：{base / 'jobs'}")
+    print(f"Root：{root}\n当前一代：{generation.describe(before)}。\n任务材料：{base / 'jobs'}")
     print("这一代的所有 Job 都将失效，包括其它主机上的；仍在运行的进程不会因此停下。输入 yes 确认：", flush=True)
     if sys.stdin.readline().strip() != "yes":
         raise Refused("未确认重置。")
@@ -352,6 +353,8 @@ def owned(ctx, job, action):
 
 
     generation.check(job)
+    if not jobs.path(ctx, job["job"]).is_file():
+        raise Refused("找不到这个 Job 的本机进程登记，不能执行控制动作。")
 
 
 def user_only(ctx, action):
@@ -490,15 +493,25 @@ def cmd_wait(ctx, args):
 
 
 def cmd_show(ctx, args):
+    if not args.target and not ctx.job:
+        root = jobs.find_root(ctx.cwd)
+        current = root and generation.current(root)
+        if current and current["protocol"] != generation.PROTOCOL:
+            materials = str(records.agent_dir(root) / "jobs")
+            emit(args, {"status": "incompatible", "current": current, "materials": materials},
+                 f"协议不兼容，请执行 infra agent reset。当前一代：{generation.describe(current)}。任务材料：{materials}")
+            return
     job, run = resolve(ctx, args.target)
     state, current = generation.status(job)
+    if state == "unavailable":
+        generation.check(job)
     if state == "legacy":
         raise Refused("旧格式的本机登记只支持 stop。")
     if state in ("incompatible", "obsolete"):
         materials = str(records.job_dir(job) if state == "obsolete" else records.agent_dir(job["root"]) / "jobs")
         about = "属于已失效的一代" if state == "obsolete" else "协议不兼容，请执行 infra agent reset"
         view = {"status": state, "current": current, "materials": materials}
-        emit(args, view, f"{about}。任务材料：{materials}。当前一代：{current}")
+        emit(args, view, f"{about}。任务材料：{materials}。当前一代：{generation.describe(current)}")
         return
     if state == "bare":
         view = {**job, "task": None, "runs": [], "occupancy": []}

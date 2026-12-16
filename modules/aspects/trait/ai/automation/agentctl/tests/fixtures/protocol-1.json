@@ -1,30 +1,30 @@
 {
   "current": {
-    "created": "float",
-    "generation": "str",
-    "host": "str",
-    "protocol": "int"
+    "created": 1700000000.0,
+    "generation": "<token>",
+    "host": "hostA",
+    "protocol": 1
   },
   "manifest": {
-    "generation": "str",
-    "harness": "str",
-    "host": "str",
-    "job": "str",
+    "generation": "<token>",
+    "harness": "fake",
+    "host": "hostA",
+    "job": "j000000000000000000000001",
     "journaled_reports": {
-      "r2": "int"
+      "r2": 2
     },
-    "next_run": "int",
-    "role": "str",
-    "root": "str",
-    "session": "str",
+    "next_run": 3,
+    "role": "orchestrator",
+    "root": "/sample/project",
+    "session": "<session>",
     "tasks": [
       {
-        "delegations": "int",
-        "host": "str",
-        "job": "str",
-        "playbook": "str",
-        "started": "float",
-        "status": "str"
+        "delegations": 1,
+        "host": "hostA",
+        "job": "j000000000000000000000001",
+        "playbook": "feature",
+        "started": 1700000000.0,
+        "status": "active"
       }
     ]
   },
@@ -33,82 +33,103 @@
       "repos": [],
       "uncommitted": []
     },
-    "evidence": "str",
-    "generation": "str",
-    "id": "str",
-    "job": "str",
-    "round": "int",
-    "run": "str",
-    "time": "float",
-    "verdict": "str"
+    "evidence": "/sample/project/.infra-agent/jobs/j000000000000000000000001/runs/r2/report-1-<token>.md",
+    "generation": "<token>",
+    "id": "<token>",
+    "job": "j000000000000000000000001",
+    "round": 1,
+    "run": "r2",
+    "snapshot": {
+      "dirty": {},
+      "heads": {
+        "/sample/project": null
+      },
+      "untracked": {}
+    },
+    "time": 1700000000.0,
+    "verdict": "done"
   },
   "run": {
-    "access": "str",
-    "account": "NoneType",
-    "block": "str",
-    "devenv": "str",
-    "harness": "str",
-    "job": "str",
-    "launched": "bool",
-    "prompt": "str",
-    "publication": "str",
+    "access": "write",
+    "account": null,
+    "block": "block:b1",
+    "devenv": "未激活：本机没有 Env",
+    "harness": "fake",
+    "job": "j000000000000000000000001",
+    "launched": false,
+    "prompt": "你是 Job j000000000000000000000001 的 Delegated Run r2，Role 是 implementer。\nRoot：/sample/project\nWorkdir：/sample/project\n本 Run 的目录：/sample/project/.infra-agent/jobs/j000000000000000000000001/runs/r2\n\n实现",
+    "publication": "<token>",
     "reports": [
       {
         "changes": {
           "repos": [],
           "uncommitted": []
         },
-        "evidence": "str",
-        "generation": "str",
-        "id": "str",
-        "job": "str",
-        "round": "int",
-        "run": "str",
-        "time": "float",
-        "verdict": "str"
+        "evidence": "/sample/project/.infra-agent/jobs/j000000000000000000000001/runs/r2/report-1-<token>.md",
+        "generation": "<token>",
+        "id": "<token>",
+        "job": "j000000000000000000000001",
+        "round": 1,
+        "run": "r2",
+        "snapshot": {
+          "dirty": {},
+          "heads": {
+            "/sample/project": null
+          },
+          "untracked": {}
+        },
+        "time": 1700000000.0,
+        "verdict": "blocked"
       },
       {
         "changes": {
           "repos": [],
           "uncommitted": []
         },
-        "evidence": "str",
-        "generation": "str",
-        "id": "str",
-        "job": "str",
-        "round": "int",
-        "run": "str",
-        "time": "float",
-        "verdict": "str"
+        "evidence": "/sample/project/.infra-agent/jobs/j000000000000000000000001/runs/r2/report-1-<token>.md",
+        "generation": "<token>",
+        "id": "<token>",
+        "job": "j000000000000000000000001",
+        "round": 1,
+        "run": "r2",
+        "snapshot": {
+          "dirty": {},
+          "heads": {
+            "/sample/project": null
+          },
+          "untracked": {}
+        },
+        "time": 1700000000.0,
+        "verdict": "done"
       }
     ],
-    "role": "str",
-    "round": "int",
+    "role": "implementer",
+    "round": 1,
     "rounds": [
       {
         "dirty": {},
         "heads": {
-          "<Root>": "NoneType"
+          "/sample/project": null
         },
-        "round": "int",
-        "started": "float",
-        "ticket": "str",
+        "round": 1,
+        "started": 1700000000.0,
+        "ticket": "实现",
         "untracked": {}
       }
     ],
-    "run": "str",
-    "session": "str",
-    "started": "float",
-    "status": "str",
-    "ticket": "str",
-    "window": "str",
-    "workdir": "str"
+    "run": "r2",
+    "session": "<session>",
+    "started": 1700000000.0,
+    "status": "done",
+    "ticket": "实现",
+    "window": "window:w1",
+    "workdir": "/sample/project"
   },
   "task": {
-    "host": "str",
-    "job": "str",
-    "playbook": "str",
-    "started": "float",
-    "status": "str"
+    "host": "hostA",
+    "job": "j000000000000000000000001",
+    "playbook": "feature",
+    "started": 1700000000.0,
+    "status": "active"
   }
 }

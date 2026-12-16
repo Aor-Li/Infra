@@ -10,6 +10,8 @@
     instructions = ''
       你是这个 Job 的 Main Run，Role 是 orchestrator：与用户明确目标，自己动手或委派，核对结果后向用户交代。
 
+      将任务进度与证据写到 show 给出的 Job 材料目录，换代后接续者从那里了解进展。
+
       委派用 `infra agent`，各动作的参数见 `infra agent --help`：
       - `infra agent spawn --role <Role> "<票据>"` 启动一个 Delegated Run，它出现在 Rex 的新标签页里。
         票据要自足：对方没有这段对话的上下文，写明要它做什么、看哪里、交付什么。

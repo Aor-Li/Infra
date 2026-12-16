@@ -51,3 +51,14 @@ class Report(Case):
     def test_report_is_only_for_delegated_runs(self):
         self.assertIn("Delegated Run", self.refused("report", "done", stdin="x"))
         self.assertIn("Delegated Run", self.refused("report", "done", run="r1", stdin="x"))
+
+    def test_writer_publishes_the_heads_and_dirty_files_before_reconciliation(self):
+        self.ok("close", "r2", "--force", run="r1")
+        baseline = self.commit("tracked", "before")
+        self.ok("spawn", "--role", "implementer", "修改", run="r1")
+        (self.root / "tracked").write_text("during")
+        self.ok("report", "done", stdin="完成", run="r3")
+        self.commit("tracked", "after")
+        report = self.json("show", "r3", run="r1")["reports"][0]
+        self.assertEqual(report["snapshot"]["heads"][str(self.root)], baseline)
+        self.assertEqual(report["snapshot"]["dirty"][str(self.root)], ["tracked"])

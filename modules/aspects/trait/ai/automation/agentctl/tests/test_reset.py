@@ -43,3 +43,30 @@ class Reset(Case):
             self.assertIn("确认", err)
             self.assertNotEqual(proc.returncode, 0)
             self.assertEqual((self.root / ".infra-agent/current").read_bytes(), current)
+
+    def test_process_exit_immediately_before_and_after_replacing_current(self):
+        import os
+        from .support import PKG_PARENT
+        old = self.start_job()
+        current = self.root / ".infra-agent/current"
+        before = current.read_bytes()
+        for after in (False, True):
+            probes = self.tmp / f"probe-{after}"
+            probes.mkdir()
+            (probes / "sitecustomize.py").write_text(
+                "import os\n"
+                "original = os.replace\n"
+                "def replace(src, dst):\n"
+                f"    if str(dst) != {str(current)!r}: return original(src, dst)\n"
+                f"    if {after!r}: original(src, dst)\n"
+                "    os._exit(91)\n"
+                "os.replace = replace\n")
+            result = self.ctl("reset", stdin="yes\n",
+                              extra={"PYTHONPATH": os.pathsep.join([str(probes), str(PKG_PARENT)])})
+            self.assertEqual(result.returncode, 91)
+            if after:
+                self.assertNotEqual(current.read_bytes(), before)
+                self.start_job("--continue-from", old)
+            else:
+                self.assertEqual(current.read_bytes(), before)
+                self.ok("resume", old)

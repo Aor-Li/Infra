@@ -28,3 +28,38 @@ class JobIds(Case):
             ids = list(pool.map(reserve, ["hostA", "hostB"]))
         self.assertNotEqual(*ids)
         self.assertTrue(all(len(job) > 5 for job in ids))
+
+    def test_independent_state_dirs_cannot_register_the_same_root_materials(self):
+        from agentctl import cli
+        from argparse import Namespace
+        from threading import Event
+        first = Event()
+        release = Event()
+        create = jobs.create
+        numbers = count()
+        def draw(size):
+            return max(0, next(numbers) - 1).to_bytes(size, "big").hex()
+        def delayed(ctx, **kwargs):
+            job = create(ctx, **kwargs)
+            if ctx.host == "A":
+                first.set()
+                self.assertTrue(release.wait(5))
+            return job
+        args = Namespace(account=None, harness=None, bare=False, role="orchestrator", force=False, continue_from=None)
+        def start(host):
+            ctx = Context(self.env(host=host, state=self.tmp / host), self.root)
+            cli.cmd_run(ctx, args)
+        with patch.object(jobs.secrets, "token_hex", side_effect=draw), patch.object(jobs, "create", delayed), \
+                patch.object(cli, "exec_main"), ThreadPoolExecutor(2) as pool:
+            a = pool.submit(start, "A")
+            self.assertTrue(first.wait(5))
+            b = pool.submit(start, "B")
+            try:
+                b.result(timeout=0.3)
+            except TimeoutError:
+                pass
+            finally:
+                release.set()
+            a.result()
+            b.result()
+        self.assertEqual(len(list((self.root / ".infra-agent/jobs").iterdir())), 2)

@@ -43,3 +43,23 @@ class Control(Case):
         self.assertIn(str(record["protocol"]), self.ok("show", self.job).stdout)
         self.assertEqual(self.snapshot(), before)
         self.ok("run", "--bare")
+
+    def test_incompatible_root_is_viewable_with_no_local_job_index(self):
+        current = json.loads(self.current.read_text())
+        current["protocol"] += 1
+        self.current.write_text(json.dumps(current))
+        shown = self.json("show", state=self.tmp / "stateB", host="hostB")
+        self.assertEqual(shown["current"], current)
+        self.assertEqual(shown["materials"], str(self.root / ".infra-agent/jobs"))
+
+    def test_restore_never_reconstructs_a_missing_local_registration_from_root(self):
+        (self.state / "host/hostA/jobs" / f"{self.job}.json").unlink()
+        before = self.launches()
+        self.refused("resume", self.job)
+        self.refused("resume", self.job + "/r2")
+        self.assertEqual(self.launches(), before)
+
+    def test_missing_current_cannot_prove_a_reset_or_discard_local_state(self):
+        self.current.rename(self.current.with_name("unmounted-current"))
+        self.assertIn("current", self.refused("stop", self.job))
+        self.assertTrue((self.state / "host/hostA/jobs" / f"{self.job}.json").is_file())

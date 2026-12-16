@@ -1,9 +1,4 @@
-"""Root 下的记录：<Root>/.infra-agent/。第一次 begin 或 spawn 时才创建。
-
-  .infra-agent/task.json                 Task 锁，该 Root 下所有 Job 共用
-  .infra-agent/<job>/state/manifest.json 这个 Job 的身份和 Task 历史
-  .infra-agent/<job>/state/journal.jsonl 只追加的事件
-"""
+"""任务材料在 jobs/<job>/，程序使用的 manifest、journal 和 Run 状态在 meta/<代号>/jobs/<job>/。"""
 import subprocess
 import time
 from pathlib import Path
@@ -37,12 +32,9 @@ def journal(job, event, **data):
 
 
 def ensure(ctx, job):
-    """在 Root 下建立这个 Job 的记录目录，并让 git 忽略 .infra-agent/。"""
-    if manifest_path(job).exists():
-        return
+    """在代锁内初始化新 Job。jobs.new_id 已经独占创建材料目录。"""
     manifest_path(job).parent.mkdir()
     (manifest_path(job).parent / "runs").mkdir()
-    job_dir(job).mkdir()
     (job_dir(job) / "runs").mkdir()
     (job_dir(job) / "runs/r1").mkdir()
     store.write(manifest_path(job), {

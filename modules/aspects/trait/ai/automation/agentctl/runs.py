@@ -1,12 +1,4 @@
-"""Delegated Run 的记录与占用登记。
-
-  .infra-agent/<job>/state/runs/<run>/run.json   这个 Run 的状态。Run 目录也是只读 Run 唯一可写的地方
-  .infra-agent/<job>/state/runs/<run>/attention.json  running 的 Run 停下来等用户时由 harness 的 hook 写下
-  .infra-agent/occupancy/<job>-<run>.json        占用登记，该 Root 下所有 Job 共用
-
-占用是否仍被持有以 run.json 里的状态为准，登记文件只是索引：只读的 Run 在沙箱里只能写自己的
-Run 目录，所以释放由沙箱之外的动作在 reconcile 时完成。
-"""
+"""Delegated Run 的状态与占用登记在本代 meta；回报从 Run 的材料目录原子发布。"""
 import time
 import uuid
 from pathlib import Path
@@ -49,7 +41,7 @@ def session_of(job, record):
 
 
 def set_session(job, run, session):
-    """由 harness 的 hook 调用（在 Run 自己的进程里，只写 Run 目录）。"""
+    """在启动时捕获的代目录记录会话编号。"""
     store.write(meta_run(job, run) / "session.json", {"session": session})
 
 
@@ -72,7 +64,7 @@ def _attention_path(rdir):
 
 
 def set_attention(job, run, reason):
-    """由 harness 的 hook 调用（在 Run 自己的进程里，只写 Run 目录）。reason 为 None 表示清除。"""
+    """更新本代的 attention 标记。reason 为 None 表示清除。"""
     path = _attention_path(meta_run(job, run))
     if reason is None:
         path.unlink(missing_ok=True)
@@ -396,6 +388,7 @@ def report(job, run, verdict, body):
     if record["access"] == "write":
         # 实际改动以这里的对比为准，回报正文只是补充
         now = repos.snapshot(root)
+        entry["snapshot"] = now
         entry["changes"] = {
             "repos": repos.moved(record["rounds"][-1]["heads"], now["heads"]),
             "uncommitted": sorted(now["dirty"]),
