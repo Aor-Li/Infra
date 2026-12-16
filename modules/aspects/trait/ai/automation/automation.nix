@@ -383,7 +383,16 @@
 #                aor@turbo-ai 求值确认两套 harness 都渲染四个 Role、只读 Role 从 Run 目录启动；
 #                隔离的真实 Rex 配假 harness，确认暂停提示送达，重启 server 后接回同一个 Job 且仍是 paused。
 #                Codex 0.174.0 的本地 sandbox 探测：从 src/ 发布 blocked → send → done，两份回报同轮；
-#                从 runs/r1/ 能写审阅笔记，写 Root 被文件系统拒绝。真实模型与 Lustre 双节点竞争验收待确认。
+#                从 runs/r1/ 能写审阅笔记，写 Root 被文件系统拒绝。
+#                dgx0020 的真实会话（Claude Code 2.1.337、Codex 0.174.0）：两个 harness 均完成
+#                orchestrator 委派审阅、feature 落 spec.md 并提交和审阅、无委派的 feature 交付、
+#                从 src/ 启动的只读 reviewer 写 runs/r1/ 且被拦截写 Root。Claude 的暂停通知送达，接回后
+#                Job 和会话编号未变且仍暂停。Codex 的 pause / unpause 无确认提示，写的 implementer 从 src/
+#                在原沙箱发布 blocked，经 send 后在同一轮发布 done。实际多 Rex 会话发现 spawn 要显式指定
+#                调用者所在会话，修复见 2b90bf4；修后 Nix agentctl check 的 191 项通过。
+#                隔离 Codex 检测到待审核的 4 个 managed-run hook；本轮真实会话暂未信任，SessionStart 回报
+#                待验。Lustre 同客户端的 run 与 run、run 与 unpause 竞争各只有一个成功；第二客户端的 Rex
+#                尚未连通，双节点竞争待验。
 #   7 委派树     未开始。Run 记录加上级和委派权；调用者判断从「是不是 Main Run」改为父子；兄弟互斥按子树算；
 #                只有 running 的父 Run 能激活孩子；带委派权的 Run 回报时拿 Root 的锁并做子树检查（没有委派权
 #                的回报路径不变）；close 的子树检查，强制关闭先封住这一支、核实 Rex 的结果再释放占用；深度
