@@ -21,6 +21,8 @@ class Control(Case):
         remote = self.json("show", self.job, host="hostB")
         self.assertEqual(remote["runs"][0]["status"], "running")
         self.assertEqual(remote["runs"][0]["liveness"], "存活未核实")
+        container = self.json("show", self.job, extra={"INFRA_AGENT_ELSEWHERE": "1"})
+        self.assertEqual(container["runs"][0]["liveness"], "存活未核实")
         self.assertIn("hostA", self.refused("wait", "r2", run="r1", host="hostB"))
         self.assertEqual(self.rex_calls(), calls)
         self.assertEqual(self.json("show", self.job)["runs"][0]["status"], "exited")

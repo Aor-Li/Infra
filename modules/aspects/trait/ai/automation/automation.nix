@@ -379,6 +379,11 @@
 #                同步改：仓库 AGENTS.md 里提到 Playbook 的两处、trait/cli/agent 的动作表和帮助、Codex 的放行
 #                规则（去掉 begin、finish，加上 pause、unpause）。做完之后深度仍是 1：feature 只能直接启动，
 #                orchestrator 的委派权里先不加它
+#                dgx0020 本机：191 项单测通过，Nix 的 checks.x86_64-linux.agentctl 构建通过。
+#                aor@turbo-ai 求值确认两套 harness 都渲染四个 Role、只读 Role 从 Run 目录启动；
+#                隔离的真实 Rex 配假 harness，确认暂停提示送达，重启 server 后接回同一个 Job 且仍是 paused。
+#                Codex 0.174.0 的本地 sandbox 探测：从 src/ 发布 blocked → send → done，两份回报同轮；
+#                从 runs/r1/ 能写审阅笔记，写 Root 被文件系统拒绝。真实模型与 Lustre 双节点竞争验收待确认。
 #   7 委派树     未开始。Run 记录加上级和委派权；调用者判断从「是不是 Main Run」改为父子；兄弟互斥按子树算；
 #                只有 running 的父 Run 能激活孩子；带委派权的 Run 回报时拿 Root 的锁并做子树检查（没有委派权
 #                的回报路径不变）；close 的子树检查，强制关闭先封住这一支、核实 Rex 的结果再释放占用；深度
