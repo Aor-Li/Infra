@@ -257,7 +257,11 @@
 #                workspace-write、排除临时目录和日常额外可写目录，Run 材料目录由原启动参数 --add-dir 放行。
 #                从 sub 启动的 r2 在沙箱内回报 blocked；写 result.txt 后 git add 被只读 .git 拒绝，再回报 blocked。
 #                收到第二次答复后，r2 经权限审批提交，再在原沙箱回报 done。三份回报都是第 1 轮，快照依次等于
-#                初始 HEAD、初始 HEAD、新提交；journal 对账三次，close、finish 成功。具名账号跨机登录复用仍待实测。
+#                初始 HEAD、初始 HEAD、新提交；journal 对账三次，close、finish 成功。
+#                场景 12：新建权限为 0700 的 Lustre 账号目录，dgx0020 上为 codex-personal 做一次设备登录。
+#                dgx0020（Codex 0.174.0）与 dgx0014（0.177.3）读取同一 auth.json，各经 run --bare --account
+#                启动并收到模型回复。两台的 state、logs 等 SQLite 与 WAL 均在各自的本地 ext4，账号目录里没有 SQLite。
+#                本批跳过 hook 审核；搬迁旧账号后由真实 SessionStart 写回会话编号仍待验。
 #                规则见下面「修订」的「meta 与任务材料」和「换代」。带 Role 的 run 启动时就在 Root 下
 #                建这一代的 meta 和 Job 的材料目录（记录目录、嵌套检查、info/exclude 随之从第 6 片提前到这里）；
 #                meta 与任务材料分开存放，Run 目录里只留本代专用的结构化回报；协议编号；按代号拼 meta 路径；
