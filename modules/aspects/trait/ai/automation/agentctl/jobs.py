@@ -28,16 +28,24 @@ def all_local(ctx):
     return sorted(records, key=lambda r: r["created"])
 
 
-def new_id(ctx):
+def new_id(ctx, root):
+    reserved = ctx.state / "ids"
+    reserved.mkdir(parents=True, exist_ok=True)
+    materials = Path(root) / ".infra-agent" / "jobs"
     while True:
-        job = "j" + secrets.token_hex(2)
-        if not path(ctx, job).exists():
-            return job
+        job = "j" + secrets.token_hex(12)
+        if (materials / job).exists():
+            continue
+        try:
+            (reserved / job).touch(exist_ok=False)
+        except FileExistsError:
+            continue
+        return job
 
 
 def create(ctx, *, root, harness, role, delegates, session, account=None):
     record = {
-        "job": new_id(ctx),
+        "job": new_id(ctx, root),
         "root": str(root),
         "host": ctx.host,
         "harness": harness,
