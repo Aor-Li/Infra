@@ -247,7 +247,10 @@
 #   5b 换代      已实现，验收中。本机通过独立程序包换代、迟到写入、旧版现场回放和协议格式负例。
 #                2026-12-16，dgx0014 用 8e1095d 构建 aor@turbo-ai 的 activationPackage 和 agentctl check（187 项）。
 #                产物里的 infra agent 配真实 Rex、假 harness，从临时检出子目录启动、委派 reviewer、接收 done 回报并收尾；
-#                重置后拒绝接回旧 Job，新 Job 接续旧材料，stop 后仍能 show 旧 Job。待验真实 harness 和 Lustre 双节点锁。
+#                重置后拒绝接回旧 Job，新 Job 接续旧材料，stop 后仍能 show 旧 Job。
+#                场景 11：dgx0014、dgx0020 在 /nfs 的两个 Lustre 客户端上轮流持锁，另一端释放前取锁失败、释放后成功。
+#                父、子各先启动一次，在登记后 mkdir 前各暂停一次；同时争锁四次，每次只有一个 Root 建代且只登记一个 Job。
+#                待验真实 harness 和具名账号的跨机登录复用。
 #                规则见下面「修订」的「meta 与任务材料」和「换代」。带 Role 的 run 启动时就在 Root 下
 #                建这一代的 meta 和 Job 的材料目录（记录目录、嵌套检查、info/exclude 随之从第 6 片提前到这里）；
 #                meta 与任务材料分开存放，Run 目录里只留本代专用的结构化回报；协议编号；按代号拼 meta 路径；
