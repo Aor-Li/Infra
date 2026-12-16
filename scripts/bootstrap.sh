@@ -1,50 +1,33 @@
 #!/usr/bin/env bash
-# First-time activation for a host/home in this flake.
+# 新机器上的引导：在 nix 的 flakes 还没启用、nix.conf 还没有镜像时，把部署流程跑起来。
 #
-# Usage: ./scripts/bootstrap.sh <name>
-#   <name> is an attribute under nixosConfigurations / darwinConfigurations /
-#   homeConfigurations, e.g. Enten (NixOS), Kumeyuri (nix-darwin), or
-#   aor@turbo-ai (standalone home-manager profile).
+# 用法：./scripts/bootstrap.sh [<配置名>] [--yes] [--json]
+#   参数原样交给部署流程（Infra 的 flake 应用 `deploy`），流程、三种送达方式与取舍见
+#   modules/aspects/trait/cli/entity/entity.nix。配置名是 nixosConfigurations / darwinConfigurations /
+#   homeConfigurations 下的名字，如 Enten、Kumeyuri、aor@turbo-ai；省略时由流程列出来选。
 #
-# On nixos/darwin hosts home-manager runs as a system module, so the system
-# switch activates the users' homes too; homeConfigurations only holds
-# standalone profiles for machines without a den host.
+# 这个脚本只做 nix 能用之前必须做的两件事，其余都在流程程序里：
+#   1. 检查 nix 已安装。不代为安装——各平台装法差别太大。
+#   2. 注入 NIX_CONFIG：新机器没 switch 过，没有 trait/nix/conf.nix 会写的那些设置。
+#      entity.nix 里有同一份（nixConfig），改一处时两处一起改。
 #
-# macOS prerequisites: Nix must already be installed; Homebrew is optional (skipped with a
-# warning if missing). A working proxy is recommended for fetching flake
-# inputs from GitHub.
+# 从 clone 下来的仓里运行时用这份仓；单独拿到脚本时（curl 下来）用 GitHub 上的那份。
 set -euo pipefail
 
-if [ $# -ne 1 ]; then
-  echo "Usage: $0 <name>" >&2
+if ! command -v nix >/dev/null 2>&1; then
+  echo "没有找到 nix：先安装 nix（https://nixos.org/download），再重新运行本脚本。" >&2
   exit 1
 fi
 
-name="$1"
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-flake="${repo_root}#${name}"
-
-# Inject the same nix.conf settings modules/aspects/trait/nix/conf.nix
-# would apply, since a fresh machine hasn't switched once yet to have them.
 export NIX_CONFIG="experimental-features = nix-command flakes
 substituters = https://mirror.sjtu.edu.cn/nix-channels/store https://mirrors.ustc.edu.cn/nix-channels/store https://mirrors.tuna.tsinghua.edu.cn/nix-channels/store https://nix-community.cachix.org https://cache.nixos.org/
 extra-trusted-public-keys = cuda-maintainers.cachix.org-1:0dq3bujKpuEPMCX6U4WylrUDZ9JyUG0VpVZa7CNfq5E= nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
 
-has_attr() {
-  nix eval --no-write-lock-file --json "${repo_root}#${1}" --apply builtins.attrNames 2>/dev/null \
-    | grep -qF "\"${name}\""
-}
-
-if has_attr nixosConfigurations; then
-  echo "==> nixos-rebuild switch (${name})"
-  sudo --preserve-env=NIX_CONFIG nixos-rebuild switch --flake "$flake"
-elif has_attr darwinConfigurations; then
-  echo "==> nix-darwin switch (${name})"
-  sudo --preserve-env=NIX_CONFIG nix run nix-darwin -- switch --flake "$flake"
-elif has_attr homeConfigurations; then
-  echo "==> home-manager switch (${name})"
-  nix run home-manager -- switch --flake "$flake"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd || true)"
+if [ -n "$repo_root" ] && [ -f "$repo_root/flake.nix" ]; then
+  flake="$repo_root"
 else
-  echo "error: '${name}' not found in nixosConfigurations / darwinConfigurations / homeConfigurations" >&2
-  exit 1
+  flake="github:Aor-Li/Infra"
 fi
+
+exec nix run "${flake}#deploy" -- "$@"

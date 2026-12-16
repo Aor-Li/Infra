@@ -69,9 +69,12 @@ in
         # hyprland 的 target 同样不看 hyprland.enable 就写 settings，顺带读 configType
         # 的默认值，stateVersion < 26.05 时每次求值都报 deprecation 警告。没用 hyprland，关掉。
         stylix.targets.hyprland.enable = false;
+        # river 的 target 同理：写的是 HM 已改名为 river-classic 的
+        # wayland.windowManager.river.settings，每次求值都报 rename 警告。没用 river，关掉。
+        stylix.targets.river.enable = false;
 
         # gtk / gnome target 会写 dconf，而 standalone home 只用在没有 den host 的服务器上，
-        # 没有图形会话，也不一定装了 dconf-service（aor@ali-cloud 就没有，激活卡在
+        # 没有图形会话，也不一定装了 dconf-service（没有时激活卡在
         # dconfSettings：ca.desrt.dconf 未提供）。真有桌面的 standalone 机器自己改回 true。
         dconf.enable = lib.mkIf (osConfig == null) (lib.mkDefault false);
       };

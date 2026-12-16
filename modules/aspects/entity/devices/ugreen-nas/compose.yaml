@@ -6,7 +6,9 @@
 #   Tailscale 设备名   ugreen-nas（ugreen-nas.taila9b4a0.ts.net，100.110.96.22）
 #   局域网地址         192.168.3.127
 #   管理网页           http://ugreen-nas.taila9b4a0.ts.net:9999/
-#   FreshRSS           http://ugreen-nas.taila9b4a0.ts.net:18080/（只有 HTTP）
+#   FreshRSS 私网      http://ugreen-nas.taila9b4a0.ts.net:18080/（后端只有 HTTP）
+#   FreshRSS 公网      https://ugreen-nas.taila9b4a0.ts.net/（Funnel 转发到本机 18080）
+#   FreshRSS API       https://ugreen-nas.taila9b4a0.ts.net/api/greader.php
 #   SMB                smb://ugreen-nas.taila9b4a0.ts.net（NAS 原账号；未配置挂载）
 #   SSH                Tailscale 地址上 TCP 22 拒绝连接
 #
@@ -17,13 +19,21 @@
 #        sudo docker exec -it tailscale tailscale up --hostname=ugreen-nas --accept-dns=false
 #   4. 验证：sudo docker exec tailscale tailscale status
 #
+# FreshRSS 公网入口是在运行中的 Tailscale 容器里手动启用的，不由这份 Compose 自动创建：
+#   UGOS Docker → 容器 → tailscale → 终端 → 新增连接，命令填 /bin/sh；进入后执行：
+#     tailscale funnel --bg 18080
+#     tailscale funnel status
+# 首次启用按命令给出的链接完成 Funnel 授权。--bg 配置随 tailscale-state 卷保存，重启后继续生效。
+# 用手机关闭 Tailscale、切到蜂窝网络，打开上面的公网地址并测试 API 客户端同步。
+# Funnel 向互联网公开 FreshRSS；保持登录验证开启，并使用独立的 API 密码。
+#
 # 设备身份保存在 tailscale-state 卷里。更新镜像时保留这个卷，不要执行 docker compose down -v，
 # 否则会在 tailnet 里产生一个重复的设备。卷里有凭据，不进仓库。
 #
 # 镜像用 GHCR 而不是 Docker Hub：NAS 所在网络访问 registry-1.docker.io 超时。GHCR 也拉不下来时
 # 要解决的是 Docker daemon 的网络，给容器设 HTTP 代理没有用。
 #
-# 只提供 NAS 本机的访问，不宣告局域网子网，也不做出口节点。
+# Tailscale 节点只接入 NAS 本机，不宣告局域网子网，也不做出口节点；公网只转发 FreshRSS。
 services:
   tailscale:
     image: ghcr.io/tailscale/tailscale:stable

@@ -23,14 +23,14 @@ standalone home 放 `entity/homes/<user>@<name>/`。
 
 NixOS / nix-darwin 主机在自己的 host entity 中添加 `ssh.nix`。远程 Linux 服务器只管理
 用户环境时，在 `den.homes` 注册 standalone home，并把连接身份放进相应的 home entity。
-例如 `aor@ali-cloud/ssh.nix` 提供 `den.aspects."aor@ali-cloud".provides.ssh`。
+例如 `aor@turbo-ai/ssh.nix` 提供 `den.aspects."aor@turbo-ai".provides.ssh`。
 
 客户端只 include 需要的连接 aspect：
 
 ```nix
 den.aspects.Magatsumi.includes = [ den.aspects.Example.provides.ssh ];
 # standalone home 同理：
-den.aspects."aor@turbo-ai".includes = [ den.aspects."aor@ali-cloud".provides.ssh ];
+den.aspects."aor@turbo-ai".includes = [ den.aspects.Example.provides.ssh ];
 ```
 
 定义目标、include 机器自身或填写客户端覆盖值，都不会自动启用它提供的 SSH 连接。
@@ -47,7 +47,18 @@ den.aspects."aor@turbo-ai".includes = [ den.aspects."aor@ali-cloud".provides.ssh
 - `configSecret` / `identitySecret` 接受 SOPS secret 声明（`sopsFile`、`key` 等），
   框架统一使用 `0400` 权限。未提供凭据时，沿用 SSH 客户端自身的认证方式。
 
-[AliCloud 的定义](../../../entity/homes/aor@ali-cloud/ssh.nix) 展示了附加 root 别名和加密凭据：
+附加 root 别名和加密凭据的写法（当前没有目标在用）：
+
+```nix
+den.aspects.Example.provides.ssh = den.aspects.network.ssh.provides.target {
+  name = "example";
+  user = "aor";
+  aliases.example-root.User = "root";
+  configSecret = { sopsFile = ./ssh-secrets.yaml; key = "config"; };
+  identitySecret = { sopsFile = ./ssh-secrets.yaml; key = "key"; };
+};
+```
+
 地址及 PEM 保存在同目录的 `ssh-secrets.yaml`。框架用 Host 块内的 `Include` 读取 `config`
 字段的 HostName 片段，并用 `IdentityFile` 引用解密后的 `key`，运行时路径为
 `config.sops.secrets."ssh/<name>/…".path`。地址片段不含 `Host` / `Match` 头。
@@ -60,7 +71,7 @@ den.aspects."aor@turbo-ai".includes = [ den.aspects."aor@ali-cloud".provides.ssh
 
 ```console
 sops --config modules/aspects/trait/security/secrets/.sops.yaml \
-  modules/aspects/entity/homes/aor@ali-cloud/ssh-secrets.yaml
+  modules/aspects/entity/homes/aor@turbo-ai/ssh-secrets.yaml
 ```
 
 对于已有的多 Host 加密配置，可用 `provides.encryptedConfig { name; sopsFile; identityFiles; }`
@@ -76,7 +87,7 @@ VSCode Remote-SSH 会丢弃一行多个路径的 `Include`，那样其中的 Hos
 目标的默认值由 entity 注册；访问它的机器可以覆盖地址、主别名用户、端口、跳板和私钥路径：
 
 ```nix
-den.hosts.aarch64-darwin.Magatsumi.settings.network.ssh.targets.AliCloud = {
+den.hosts.aarch64-darwin.Magatsumi.settings.network.ssh.targets.Tobimune = {
   user = "aor";
   port = 22;
   # proxyJump = "gateway";  # 同时 include gateway 的连接 aspect
@@ -102,9 +113,8 @@ standalone 写到 `den.homes.<system>."<user>@<host>".settings`。
 
 ## 迁移与生效
 
-当前两台 Mac include TurboAI、AliCloud 和 Tobimune 的连接，并配置 TurboAI、AliCloud 的 Rex 隧道；
-`aor@turbo-ai` include AliCloud 的连接，`aor@ali-cloud` include TurboAI 的连接。SSH 别名与 home 配置名独立。新增目标或客户端关系后执行对应的系统或 Home
+当前两台 Mac include TurboAI 和 Tobimune 的连接，并配置 TurboAI 的 Rex 隧道。
+SSH 别名与 home 配置名独立。新增目标或客户端关系后执行对应的系统或 Home
 Manager switch。Rex 的 SSH guard 由 Rex trait 注册。
 
 不再默认读取 `config.local` 或 `config.d/*`；其他机器首次切换前先迁入需要的目标。
-旧的 `~/.ssh/AliCloud.pem` 与 `config.d/AliCloud` 不再是新配置的入口。

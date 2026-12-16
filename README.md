@@ -21,7 +21,7 @@ modules/
 └── aspects/
     ├── default/    # 基线：所有实体都吃到的 den.default
     ├── entity/     # 谁：hosts/、users/、homes/（standalone）与 devices/（外部设备）；每台机器的声明在各自目录（见下表）
-    └── trait/      # 配什么：nix / system / network / security / desktop / dev / ai / app / service / env
+    └── trait/      # 配什么：nix / system / network / security / repo / desktop / dev / ai / app / service / env / cli
 ```
 
 ## 设备清单
@@ -35,25 +35,25 @@ modules/
 | [Kumeyuri](modules/aspects/entity/hosts/Kumeyuri/default.nix) | aarch64-darwin | none | laptop | darwin | aerospace + app |
 | [Kuregumo](modules/aspects/entity/hosts/Kuregumo/default.nix) | aarch64-linux | vm | laptop | nixos | desktop + app |
 | [Tobimune](modules/aspects/entity/hosts/Tobimune/default.nix) | x86_64-linux | none | server | nixos | desktop + app + 音频 + 蓝牙 |
-| [aor@turbo-ai](modules/aspects/entity/homes/aor@turbo-ai/default.nix) | x86_64-linux | — | standalone home | Ubuntu | Rex + infra hardware + AliCloud SSH |
-| [aor@ali-cloud](modules/aspects/entity/homes/aor@ali-cloud/default.nix) | x86_64-linux | — | standalone home | Ubuntu 24.04 | Rex |
+| [aor@turbo-ai](modules/aspects/entity/homes/aor@turbo-ai/default.nix) | x86_64-linux | — | standalone home | Ubuntu | Rex + infra hardware |
 
 ## Tailscale 私有网络
 
 五台 NixOS / Darwin 主机显式 include Tailscale；配置与首次登录步骤见
 [`trait/network/vpn/tailscale.nix`](modules/aspects/trait/network/vpn/tailscale.nix) 的注释。
 绿联 NAS 作为外部设备记录在
-[`entity/devices/ugreen-nas`](modules/aspects/entity/devices/ugreen-nas/compose.yaml)。
+[`entity/devices/ugreen-nas`](modules/aspects/entity/devices/ugreen-nas/compose.yaml)；NAS 上的 FreshRSS
+另通过 Tailscale Funnel 提供公网 HTTPS 入口，手机同步无需运行 Tailscale。
 iPhone（Rex app 的 SSH 公钥与网关上的转发服务）记录在
 [`entity/devices/iphone`](modules/aspects/entity/devices/iphone/rex.pub)。
 
 ## 常用命令
 
 ```console
-# 首次激活一台机器 / 一个 home
-./scripts/bootstrap.sh Enten          # nixos-rebuild（home-manager 随系统一起激活）
-./scripts/bootstrap.sh aor@turbo-ai   # Turbo AI 的 home-manager 配置
-./scripts/bootstrap.sh aor@ali-cloud  # 阿里云的 home-manager 配置
+# 把一个 entity 部署到一台新机器（流程见 modules/aspects/trait/cli/entity/entity.nix）
+nix run github:Aor-Li/Infra#deploy -- Enten      # 在目标机器上运行；nix 还没启用 flakes 时用下一行
+./scripts/bootstrap.sh aor@turbo-ai              # 同上，先注入 nix 设置再转调
+infra entity deploy aor@turbo-ai <ssh 目标>      # 从已部署的机器经 ssh 发起
 
 # 修改 flake 依赖后，重新生成根 flake.nix
 nix run .#write-flake

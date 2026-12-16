@@ -4,7 +4,7 @@
 # 私钥是同目录 ssh-secrets.yaml 的 key 字段，由 sops 在客户端解密到 ~/.ssh/interconnect_ed25519。
 #
 # 私钥不放进 den.aspects.aor 本身：那会连带分发给叠加在 aor 之上的 standalone home
-# （TurboAI 集群、AliCloud），它们不是个人机器。改由个人机器的连接 aspect（如
+# （TurboAI 集群），它们不是个人机器。改由个人机器的连接 aspect（如
 # den.aspects.Tobimune.provides.ssh）include 这里，谁 include 了个人机器的连接，谁才拿到私钥。
 #
 # 轮换：ssh-keygen 生成新密钥对，用 sops 替换 ssh-secrets.yaml 的 key，同时替换 default.nix 里的公钥，
