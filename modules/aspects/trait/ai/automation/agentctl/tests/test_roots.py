@@ -50,6 +50,7 @@ class Registry(PausedProcess):
         inner.mkdir()
         pending = jobs.this_process(ctx)
         table = self.state / "roots/roots.json"
+        table.parent.mkdir()
         store.write(table, [{"host": ctx.host, "root": str(inner), "device": inner.stat().st_dev,
                              "pending": pending}])
         with self.assertRaises(Refused):

@@ -195,6 +195,8 @@ def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False, harn
         store.write(records.manifest_path(job), m)
 
         rdir = run_dir(job, run)
+        rdir.mkdir(parents=True)
+        _occupancy_dir(root).mkdir(exist_ok=True)
         session = launch.new_session(entry)
         record = {
             "run": run, "job": job["job"], "role": role, "access": access,

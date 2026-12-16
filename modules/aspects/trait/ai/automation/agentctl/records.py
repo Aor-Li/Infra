@@ -40,6 +40,7 @@ def ensure(ctx, job):
     """在 Root 下建立这个 Job 的记录目录，并让 git 忽略 .infra-agent/。"""
     if manifest_path(job).exists():
         return
+    manifest_path(job).parent.mkdir(parents=True, exist_ok=True)
     store.write(manifest_path(job), {
         "job": job["job"], "host": job["host"], "root": job["root"],
         "harness": job["harness"], "role": job["role"], "session": job["session"],

@@ -16,7 +16,6 @@ def read(path, default=None):
 
 def write(path, data):
     path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     with os.fdopen(fd, "w") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
@@ -26,16 +25,14 @@ def write(path, data):
 
 def append(path, record):
     path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a") as f:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
 @contextmanager
-def locked(directory):
+def locked(directory, name=".lock"):
     """修改 directory 下共享文件的瞬间持有的锁。占用登记本身是文件内容，不是这把锁。"""
     directory = Path(directory)
-    directory.mkdir(parents=True, exist_ok=True)
-    with open(directory / ".lock", "w") as f:
+    with open(directory / name, "a") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         yield

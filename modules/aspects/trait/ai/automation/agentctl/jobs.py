@@ -57,6 +57,7 @@ def create(ctx, *, root, harness, role, delegates, session, account=None):
         "devenv": "未记录",  # 启动 Main Run 时由 exec_main 填上
         "created": time.time(),
     }
+    path(ctx, record["job"]).parent.mkdir(parents=True, exist_ok=True)
     save(ctx, record)
     return record
 

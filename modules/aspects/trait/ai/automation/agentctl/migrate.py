@@ -35,6 +35,7 @@ def move_job(ctx, source, old_path):
                                check=True)
             link.unlink()
         old_links.rmdir()
+    new_path.parent.mkdir(parents=True, exist_ok=True)
     store.write(new_path, record)
     old_path.unlink()
 
@@ -67,6 +68,7 @@ def move_accounts(ctx, source):
 
 def migrate(ctx):
     sources = dict.fromkeys((ctx.state.resolve(), Path(ctx.environ["HOME"]) / ".local/state/infra/agent"))
+    ctx.state.mkdir(parents=True, exist_ok=True)
     with store.locked(ctx.state):
         for source in sources:
             for path in sorted((source / "jobs").glob("*.json")):

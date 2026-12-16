@@ -47,6 +47,7 @@ def _live(ctx, entries):
 def establish(ctx, root):
     root = Path(root)
     registry = ctx.state / "roots"
+    registry.mkdir(parents=True, exist_ok=True)
     table = registry / "roots.json"
     with store.locked(registry):
         entries = store.read(table)
