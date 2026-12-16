@@ -250,7 +250,9 @@
 #                重置后拒绝接回旧 Job，新 Job 接续旧材料，stop 后仍能 show 旧 Job。
 #                场景 11：dgx0014、dgx0020 在 /nfs 的两个 Lustre 客户端上轮流持锁，另一端释放前取锁失败、释放后成功。
 #                父、子各先启动一次，在登记后 mkdir 前各暂停一次；同时争锁四次，每次只有一个 Root 建代且只登记一个 Job。
-#                待验真实 harness 和具名账号的跨机登录复用。
+#                第 3 层首批（dgx0020）：Claude 主会话从子目录委派 Codex 0.174.0 implementer。
+#                Codex 启动时有效权限不接受 --add-dir，尚未进入对话就退出；wait 看到 exited。
+#                该批 Root 在 /tmp，不能据此验证额外可写目录边界。blocked → send → done 和跨机登录复用仍待实测。
 #                规则见下面「修订」的「meta 与任务材料」和「换代」。带 Role 的 run 启动时就在 Root 下
 #                建这一代的 meta 和 Job 的材料目录（记录目录、嵌套检查、info/exclude 随之从第 6 片提前到这里）；
 #                meta 与任务材料分开存放，Run 目录里只留本代专用的结构化回报；协议编号；按代号拼 meta 路径；
