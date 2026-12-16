@@ -258,6 +258,7 @@
 # Main Run 在用户敲命令的当前 pane 里运行，不新建 session、不改名。spawn 默认在同一 session 新开标签页
 # （名字「Role·票据或简短说明」，不抢焦点，进程退出后保留）；Run 记录保存 block 编号。不在 Rex 里时 run 可用，
 # spawn 失败并说明。用户手动关掉标签页 → exited。关掉 Main Run 的 pane 不影响 Delegated Run。
+# Rex 承载受管 Run 的交互 pane。临时参与实验、只在共享盘交换数据与结果的节点无需常驻 Rex。
 #
 # 恢复统一由 `infra agent resume <编号>` 负责（Job 编号接回 Main Run，`<job>/<run>` 接回 Delegated Run）。
 # spawn 开出的标签页里跑的就是这条命令：第一次进入是启动，之后再进入是接回，启动命令都在那一刻拼出来。
@@ -390,9 +391,10 @@
 #                Job 和会话编号未变且仍暂停。Codex 的 pause / unpause 无确认提示，写的 implementer 从 src/
 #                在原沙箱发布 blocked，经 send 后在同一轮发布 done。实际多 Rex 会话发现 spawn 要显式指定
 #                调用者所在会话，修复见 2b90bf4；修后 Nix agentctl check 的 191 项通过。
-#                隔离 Codex 检测到待审核的 4 个 managed-run hook；本轮真实会话暂未信任，SessionStart 回报
-#                待验。Lustre 同客户端的 run 与 run、run 与 unpause 竞争各只有一个成功；第二客户端的 Rex
-#                尚未连通，双节点竞争待验。
+#                补验：审核隔离 Codex 的 4 个 managed-run hook 后，真实 SessionStart 写入 Job 的会话编号，
+#                与 Codex 的 session_meta 和对应会话文件名一致。Lustre 上 dgx0020、dgx0014 通过同一个
+#                起跑信号并发：run 与 run、run 与 unpause 各只有一个成功，另一方收到当前名额持有者。
+#                dgx0014 的 Rex 入口和进程仅供本次验收，结束后清理。
 #   7 委派树     未开始。Run 记录加上级和委派权；调用者判断从「是不是 Main Run」改为父子；兄弟互斥按子树算；
 #                只有 running 的父 Run 能激活孩子；带委派权的 Run 回报时拿 Root 的锁并做子树检查（没有委派权
 #                的回报路径不变）；close 的子树检查，强制关闭先封住这一支、核实 Rex 的结果再释放占用；深度
