@@ -100,20 +100,35 @@ def with_attention(job, records_of_job):
     return records_of_job
 
 
+def observed_status(ctx, host, record):
+    if host != ctx.host:
+        record["liveness"] = "存活未核实"
+    elif record["status"] == "running" and (record.get("proc") or record.get("block")) and not alive(record):
+        record.update(status="exited", liveness="进程已不在，尚未对账")
+
+
+def display(ctx, job, records_of_job):
+    for record in records_of_job:
+        observed_status(ctx, job["host"], record)
+    return with_attention(job, review_state(job, records_of_job))
+
+
 def _occupancy_dir(job):
     return generation.meta(job) / "occupancy"
 
 
-def occupancy(job):
+def occupancy(job, observe=None):
     """当前有效的占用登记。顺带清掉状态已不再持有的那些。调用者要持有 Root 的锁。"""
     d = _occupancy_dir(job)
     held = []
     for p in sorted(d.glob("*.json")) if d.exists() else []:
         entry = store.read(p)
         run = load({**job, "job": entry["job"]}, entry["run"])
+        if observe and run:
+            observed_status(observe, entry["host"], run)
         if run and run["status"] in HOLDING:
             held.append(entry)
-        else:
+        elif observe is None:
             p.unlink()
     return held
 
@@ -184,7 +199,6 @@ def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False, harn
     accounts.environment(ctx, account, acct)  # 账号不可用就不委派
     # 激活失败就不委派；前缀在 enter 里重新取
     devenv, _ = launch.activation(ctx, workdir, elsewhere=_elsewhere(acct))
-    records.ensure(ctx, job)
 
     with generation.locked(job):
         m = records.manifest(job)
@@ -201,7 +215,6 @@ def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False, harn
         rdir = run_dir(job, run)
         rdir.mkdir()
         meta_run(job, run).mkdir()
-        _occupancy_dir(job).mkdir(exist_ok=True)
         session = launch.new_session(entry)
         record = {
             "run": run, "job": job["job"], "role": role, "access": access,

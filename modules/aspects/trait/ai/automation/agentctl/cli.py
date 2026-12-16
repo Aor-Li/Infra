@@ -88,11 +88,14 @@ def cmd_resume(ctx, args):
     else:
         root = str(jobs.find_root(ctx.cwd) or ctx.cwd)
         lost = [j for j in jobs.all_local(ctx)
-                if j["root"] == root and j["status"] == "active" and not jobs.main_alive(j)]
+                if j["host"] == ctx.host and j["root"] == root and j["status"] == "active"
+                and generation.status(j)[0] in ("current", "bare") and not jobs.main_alive(j)]
         if len(lost) != 1:
             raise Refused("这个 Root 下没有唯一一个丢失了 Main Run 的 Job，请给出编号。用 infra agent list 查看。")
         job, run = lost[0], None
     owned(ctx, job, "resume")
+    if not job.get("bare"):
+        runs.reconcile(ctx, job)
     if run not in (None, "r1"):
         return enter_delegated(ctx, job, run)
     if job["status"] == "stopped":
@@ -186,7 +189,22 @@ def cmd_close(ctx, args):
 def cmd_stop(ctx, args):
     user_only(ctx, "stop")
     job, _ = resolve(ctx, args.job)
+    state, _ = generation.status(job)
+    if state in ("obsolete", "legacy") and job["host"] == ctx.host:
+        path = jobs.path(ctx, job["job"])
+        if path.exists():
+            with store.locked(path.parent):
+                path.unlink(missing_ok=True)
+                jobs.release(ctx, job)
+        print(f"已清除本机登记：{job['job']}。Root 中的旧文件保留。")
+        return
     owned(ctx, job, "stop")
+    if job.get("bare"):
+        job["status"] = "stopped"
+        jobs.save(ctx, job)
+        jobs.release(ctx, job)
+        print(f"Job {job['job']} 已停止。")
+        return
     runs.reconcile(ctx, job)
     busy = runs.holding(job)
     if busy and not args.force:
@@ -240,6 +258,12 @@ def cmd_list(ctx, args):
             other = jobs.from_root(root, d.name) if d.is_dir() and d.name not in known else None
             if other:
                 records.append(other)
+    known = {r["job"] for r in records}
+    for path in sorted((ctx.state / "locations").glob("*.json")):
+        if path.stem not in known:
+            records.append(jobs.locate(ctx, path.stem))
+    for record in records:
+        record["local"] = record["host"] == ctx.host
     if args.json:
         print(json.dumps(records, ensure_ascii=False, indent=1))
         return
@@ -266,7 +290,11 @@ def resolve(ctx, target=None):
     job_id = job_id or ctx.job
     root = jobs.find_root(ctx.cwd)
     if job_id:
-        job = jobs.load(ctx, job_id) or (root and jobs.from_root(root, job_id))
+        job = jobs.load(ctx, job_id) or jobs.locate(ctx, job_id)
+        if job and job["status"] == "remote" and generation.status(job)[0] == "current":
+            job = jobs.from_root(Path(job["root"]), job_id) or job
+        if not job and root:
+            job = jobs.from_root(root, job_id)
         if not job:
             raise Refused(f"找不到 Job {job_id}。用 infra agent list 查看可用的编号。")
         return job, run
@@ -283,6 +311,9 @@ def owned(ctx, job, action):
             f"Job {job['job']} 归属主机 {job['host']}，{action} 只能在那台机器上执行。"
             "在这里可以用 list 和 show 查看。"
         )
+
+
+    generation.check(job)
 
 
 def user_only(ctx, action):
@@ -385,8 +416,16 @@ def cmd_session(ctx, args):
         elif ctx.is_main and ctx.job:
             job = jobs.load(ctx, ctx.job)
             if job and job.get("session") != args.session:
-                job["session"] = args.session
-                jobs.save(ctx, job)
+                path = jobs.path(ctx, ctx.job)
+                with store.locked(path.parent):
+                    latest = store.read(path)
+                    if latest and latest["status"] == "active":
+                        if not latest.get("bare"):
+                            identity = env_job(ctx)
+                            if identity["generation"] != latest["generation"]:
+                                return
+                        latest["session"] = args.session
+                        jobs.save(ctx, latest)
     except (OSError, Refused):
         pass
 
@@ -401,6 +440,7 @@ def cmd_report(ctx, args):
 def cmd_wait(ctx, args):
     not_from_delegated(ctx, "wait")
     job, _ = resolve(ctx)
+    owned(ctx, job, "wait")
     result = runs.wait(ctx, job, args.runs, timeout=args.timeout)
     lines = [f"{c['run']} {c['status']}" for c in result["changed"]]
     lines += [f"{a['run']} 需要用户处理：{a['about']}（pane {a['block']}）。请告诉用户，不要代答；"
@@ -411,18 +451,27 @@ def cmd_wait(ctx, args):
 
 def cmd_show(ctx, args):
     job, run = resolve(ctx, args.target)
-    runs.reconcile(ctx, job)
+    state, current = generation.status(job)
+    if state == "legacy":
+        raise Refused("旧格式的本机登记只支持 stop。")
+    if state in ("incompatible", "obsolete"):
+        materials = str(records.job_dir(job) if state == "obsolete" else records.agent_dir(job["root"]) / "jobs")
+        about = "属于已失效的一代" if state == "obsolete" else "协议不兼容，请执行 infra agent reset"
+        view = {"status": state, "current": current, "materials": materials}
+        emit(args, view, f"{about}。任务材料：{materials}。当前一代：{current}")
+        return
+    if state == "bare":
+        view = {**job, "task": None, "runs": [], "occupancy": []}
+        emit(args, view, render_job(view))
+        return
     if run:
         view = runs.load(job, run)
         if view is None:
             raise Refused(f"Job {job['job']} 里没有 Run {run}。")
-        runs.with_attention(job, runs.review_state(job, [view]))
+        runs.display(ctx, job, [view])
     else:
-        view = {**job, "task": tasks.current(job), "occupancy": [],
-                "runs": runs.with_attention(job, runs.review_state(job, runs.all_of(job)))}
-        if job.get("generation"):
-            with generation.locked(job):
-                view["occupancy"] = runs.occupancy(job)
+        view = {**job, "task": tasks.current(job), "occupancy": runs.occupancy(job, observe=ctx),
+                "runs": runs.display(ctx, job, runs.all_of(job))}
     emit(args, view, render_run(view) if run else render_job(view))
 
 
@@ -438,6 +487,8 @@ def render_run(r):
              f"  Workdir：{r['workdir']}",
              f"  pane：{r.get('block', '无')}",
              f"  票据：{r['ticket'].splitlines()[0]}"]
+    if r.get("liveness"):
+        lines.append("  " + r["liveness"])
     if r.get("devenv"):
         lines.append(f"  开发环境：{r['devenv']}")
     if r.get("attention"):

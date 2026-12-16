@@ -10,7 +10,6 @@ def lock_path(job):
 
 
 def begin(ctx, job, playbook):
-    records.ensure(ctx, job)
     with generation.locked(job):
         held = store.read(lock_path(job))
         if held:

@@ -59,6 +59,11 @@ def create(ctx, *, root, harness, role, delegates, session, account=None, token=
         "created": time.time(),
     }
     path(ctx, record["job"]).parent.mkdir(parents=True, exist_ok=True)
+    if token:
+        locations = ctx.state / "locations"
+        locations.mkdir(exist_ok=True)
+        store.write(locations / (record["job"] + ".json"),
+                    {k: record[k] for k in ("job", "root", "host", "generation")})
     save(ctx, record)
     return record
 
@@ -71,6 +76,12 @@ def find_root(cwd):
     return None
 
 
+def locate(ctx, job):
+    info = store.read(ctx.state / "locations" / f"{job}.json")
+    if info:
+        return {**info, "status": "remote", "role": None, "delegates": []}
+
+
 def from_root(root, job):
     """别的主机启动的 Job：本机没有登记，从 Root 下的记录读它的身份。"""
     current = generation.current(root)
@@ -79,7 +90,7 @@ def from_root(root, job):
     m = store.read(generation.meta({"root": root, **current}) / "jobs" / job / "manifest.json")
     if m is None:
         return None
-    return {**m, "delegates": [], "status": "remote"}
+    return {**m, "delegates": [], "status": m.get("status", "remote")}
 
 
 def gcroots(ctx, job):

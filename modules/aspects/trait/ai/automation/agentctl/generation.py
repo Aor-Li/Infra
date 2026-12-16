@@ -49,11 +49,24 @@ def first(root, host):
         return record["generation"]
 
 
-def check(job):
+def status(job):
+    if job.get("bare"):
+        return "bare", None
+    if not job.get("generation"):
+        return "legacy", None
     record = current(job["root"])
     if not record or record["generation"] != job["generation"]:
-        raise Refused("这个 Job 属于已经失效的一代。")
+        return "obsolete", record
     if record["protocol"] != PROTOCOL:
+        return "incompatible", record
+    return "current", record
+
+
+def check(job):
+    state, _ = status(job)
+    if state in ("obsolete", "legacy"):
+        raise Refused("这个 Job 属于已经失效的一代。")
+    if state == "incompatible":
         raise Refused("这一代的协议与程序不兼容，请执行 infra agent reset。")
 
 
