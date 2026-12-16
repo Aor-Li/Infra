@@ -97,7 +97,7 @@ class Accounts(Case):
 
         launched = self.enter("r2")
 
-        home = self.state / "accounts" / "own"
+        home = self.state / "host" / "hostA" / "accounts" / "own"
         self.assertEqual(launched["env"]["ACCT_HOME"], str(home))
         self.assertIn("--other", launched["argv"])  # 账号决定 harness
         self.assertEqual((home / "auth.json").read_text(), "logged-in \n")  # 不是默认登录的那一份
@@ -105,6 +105,33 @@ class Accounts(Case):
         self.assertEqual((home / "skills").resolve(), self.base / "skills")
         self.assertFalse((home / "absent").is_symlink())
         self.assertIn("other 账号 own", self.ok("show", "r2", run="r1").stdout)
+
+    def test_two_hosts_sharing_state_have_separate_logins_and_process_records(self):
+        self.ok("login", "own", "--", "A")
+        self.assertIn("infra agent login own", self.refused("run", "--account", "own", host="hostB"))
+        self.ok("login", "own", "--", "B", host="hostB")
+        for host in ("hostA", "hostB"):
+            local = self.state / "host" / host
+            job = self.start_job("--account", "own", host=host)
+            self.assertTrue((local / "jobs" / f"{job}.json").is_file())
+            self.assertEqual((local / "accounts/own/auth.json").read_text(), f"logged-in {host[-1]}\n")
+
+    def test_nodes_with_shared_accounts_use_one_login_and_separate_databases(self):
+        shared = self.tmp / "shared" / "accounts"
+        args = {"extra": {"INFRA_AGENT_SHARED_ACCOUNTS": str(shared)}}
+        config = json.loads(self.catalog.read_text())
+        config["accounts"]["own"]["env"]["ACCT_DATABASE"] = "{local_state}"
+        self.catalog.write_text(json.dumps(config))
+        self.ok("login", "own", host="hostA", **args)
+        database_dirs = set()
+        for host in ("hostA", "hostB"):
+            self.start_job("--account", "own", host=host, state=self.tmp / host, **args)
+            env = self.launches()[-1]["env"]
+            self.assertEqual(env["ACCT_HOME"], str(shared / "own"))
+            self.assertFalse(env["ACCT_DATABASE"].startswith(str(shared)))
+            database_dirs.add(env["ACCT_DATABASE"])
+        self.assertEqual(len(database_dirs), 2)
+        self.assertEqual((shared / "own/auth.json").read_text(), "logged-in \n")
 
     def test_a_resumed_run_keeps_its_account_and_harness(self):
         self.ok("login", "own")
@@ -116,12 +143,12 @@ class Accounts(Case):
 
         self.assertEqual(again["argv"][0], "--resume")
         self.assertIn("--other", again["argv"])
-        self.assertEqual(again["env"]["ACCT_HOME"], str(self.state / "accounts" / "own"))
+        self.assertEqual(again["env"]["ACCT_HOME"], str(self.state / "host" / "hostA" / "accounts" / "own"))
 
     def test_login_passes_extra_arguments_to_the_login_command(self):
         self.ok("login", "own", "--", "--device-auth")
 
-        self.assertEqual((self.state / "accounts" / "own" / "auth.json").read_text(), "logged-in --device-auth\n")
+        self.assertEqual((self.state / "host" / "hostA" / "accounts" / "own" / "auth.json").read_text(), "logged-in --device-auth\n")
 
     def test_a_managed_run_cannot_log_in(self):
         self.start_job()

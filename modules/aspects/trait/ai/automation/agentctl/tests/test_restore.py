@@ -262,7 +262,7 @@ class GcRoot(Case):
         (store / "abc-agent-catalog.json").write_text(self.catalog.read_text())
         self.catalog = store / "abc-agent-catalog.json"
         self.nix = {"NIX_STORE_DIR": str(store)}
-        self.link = lambda job: self.state / "gcroots" / job / "abc-agent-catalog.json"
+        self.link = lambda job: self.state / "host" / "hostA" / "gcroots" / job / "abc-agent-catalog.json"
 
     def test_a_job_roots_the_catalog_it_was_started_with_until_it_is_stopped(self):
         job = self.start_job(extra=self.nix)
@@ -279,7 +279,7 @@ class GcRoot(Case):
 
     def test_a_catalog_outside_the_store_needs_no_root(self):
         job = self.start_job(extra={"NIX_STORE_DIR": str(self.tmp / "elsewhere")})
-        self.assertFalse((self.state / "gcroots" / job).exists())
+        self.assertFalse((self.state / "host" / "hostA" / "gcroots" / job).exists())
 
 
 class Attach(Case):

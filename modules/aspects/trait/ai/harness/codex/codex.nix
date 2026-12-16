@@ -95,7 +95,8 @@
       # hook 以插件的形式常驻（下面的 managed-run），不是受管 Run 时立刻退出。hook 要先信任才会跑：信任记的是
       # 「定义所在的路径 + 命令」，所以命令用 home 下固定的路径，换代之后不用重新审；每个账号目录看到的插件路径
       # 不同，要各审一次（Codex 里 /hooks）。
-      runHookPath = "${config.aor.agent.stateDir}/codex-run-hook";
+      # standalone home 可以在多个节点激活，实际主机名在激活和调用时取。
+      runHookPath = ''${lib.escapeShellArg config.aor.agent.stateDir}/host/"$(uname -n)"/codex-run-hook'';
       runHook = pkgs.writeShellApplication {
         name = "codex-managed-run-hook";
         runtimeInputs = [ pkgs.jq ];
@@ -345,10 +346,12 @@
         ];
         # 账号（形态见 ../../account/account.nix）：ChatGPT 登录会轮换并写回 auth.json，只能是「登录」形态，
         # 靠 CODEX_HOME 指向账号目录按进程生效。共用的是配置类条目（Codex 写 config.toml 时跟随符号链接写到
-        # 目标上）；会话、历史、SQLite 状态和缓存留在账号目录，不能跨目录共用。
+        # 目标上）；会话材料、历史和缓存留在账号目录；集群共享账号目录时，SQLite 留在节点本地。
         account = {
           home = {
             env = "CODEX_HOME";
+            # 0.174.0 的 app-server 在这个目录建立 state、logs、goals、memories 和 queue 的 WAL。
+            sharedEnv.CODEX_SQLITE_HOME = "{local_state}";
             base = "${config.home.homeDirectory}/.codex";
             share = [
               "config.toml"
@@ -368,8 +371,14 @@
         };
       };
 
-      home.file."${lib.removePrefix "${config.home.homeDirectory}/" runHookPath}".source =
-        lib.getExe runHook;
+      home.activation.codexRunHook = lib.hm.dag.entryAfter [ "agentStateMove" "linkGeneration" ] ''
+        hook=${runHookPath}
+        run mkdir -p "$(dirname "$hook")"
+        if [ ! -L "$hook" ]; then
+          warnEcho "受管 Run：Codex hook 入口改到 $hook。请在各账号的 /hooks 中审核 managed-run。"
+        fi
+        run ln -sfn ${lib.getExe runHook} "$hook"
+      '';
 
       # 插件要以真文件的形式放进 Codex 的安装布局，不能用 home.file 链接过去（0.174.0 源码，实测 2026-12-11）：
       #   - 找已安装的版本时不跟随符号链接（core-plugin-common/src/installed.rs 用 DirEntry::file_type），

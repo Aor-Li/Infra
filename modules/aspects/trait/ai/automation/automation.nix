@@ -531,7 +531,7 @@
 #   状态目录  ~/.infra/agent 可以被几台主机、宿主机与容器共用（软链到共享盘），程序不假设它是本机私有的。
 #             分两层，什么归本机由程序决定，用户整个软链 ~/.infra 即可：
 #               host/<主机名>/  只对这台主机有意义的：进程登记（进程号、pane、Rex 的对象）、GC root、具名账号
-#                               的 HOME（每台机器各登录一次，里面有会轮换的凭据和 SQLite 状态）、harness hook
+#                               的默认 HOME（集群实体可指定共享账号目录，Codex 的 SQLite 数据库在各节点本地）、harness hook
 #                               的固定入口（指向本机 store 的链接，如 ../harness/codex/codex.nix 的
 #                               codex-run-hook）。容器的主机名带后缀，自然是另一个目录
 #               外层            可以共用的：Root 登记处和它的锁、Job 占号、Job 在哪个 Root 和哪一代的定位记录。
@@ -584,7 +584,7 @@
 #      （补录）；中途退出的「建立中」登记不被别的启动者清掉；目录确实删掉的过期登记不挡启动，本机看不到的
 #      挂载不被清掉。Root 在 sharedPaths 之下而状态目录不在时出现提示、照常启动。
 #  12. 编号：两个主机名在同一个 Root 上强制抽到同一个候选编号、同一台机器的两个 Root 也一样，都不撞；Root 下
-#      已有材料目录的编号不会再分出去。两个主机名共用状态目录：账号 HOME 和 hook 入口互不覆盖；各自只核对
+#      已有材料目录的编号不会再分出去。两个主机名共用状态目录：默认账号 HOME 和 hook 入口互不覆盖；指定共享账号目录时一次登录供两台主机使用，SQLite 目录独立；各自只核对
 #      本机的存活，list 分清本机和别处；搬迁前已经登录的具名账号搬进 host/<主机名>/ 之后登录仍在、Codex 的
 #      SessionStart 照常回报，要重新审核 hook 时给出提示；B 上 show A 的 Job 不写任何东西，wait 被拒绝，resume 不探测 B 上同号
 #      的进程和 pane；容器里能回报，不对账宿主机的进程。
@@ -720,6 +720,11 @@
 { den, lib, ... }:
 {
   den.aspects.ai.automation.settings = {
+    sharedAccounts = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "跨节点共用的具名账号目录。未设置时使用本机的账号目录。";
+    };
     maxLiveRuns = lib.mkOption {
       type = lib.types.ints.positive;
       default = 6;
@@ -790,7 +795,8 @@
         }
         // lib.optionalAttrs (a.secret != null) { secrets.${how.secretEnv} = a.secret; }
         // lib.optionalAttrs a.login {
-          env.${how.home.env} = "{home}";
+          env = { ${how.home.env} = "{home}"; }
+            // lib.optionalAttrs (limits.sharedAccounts != null) (how.home.sharedEnv or { });
           home = { inherit (how.home) base share proof; };
           inherit (how) login;
         }
@@ -840,6 +846,7 @@
         text = ''
           export INFRA_AGENT_CATALOG="''${INFRA_AGENT_CATALOG:-${catalog}}"
           export INFRA_AGENT_STATE="''${INFRA_AGENT_STATE:-${config.aor.agent.stateDir}}"
+          ${lib.optionalString (limits.sharedAccounts != null) "export INFRA_AGENT_SHARED_ACCOUNTS=${lib.escapeShellArg limits.sharedAccounts}"}
           exec ${run} "$@"
         '';
       };
@@ -879,28 +886,12 @@
             }
           ) config.aor.agent.accounts;
         }
-        # 一次性搬迁（2026-12-11 起）：本机状态目录从 ~/.local/state/infra/agent 搬到 aor.agent.stateDir。
-        # 排在 linkGeneration 之前，新目录还没被 home.file 建出来；逐项搬，已经搬过的不再动，所以可以重复执行。
-        # 有 active 的 Job 时不搬（它的进程还握着旧路径），只提示。GC root 不搬：没有 active 的 Job 就没有 root。
-        # 各机器都 switch 过之后删掉这一段。
+        # 一次性搬迁：旧 Job 按登记的主机接收。GC root 的新路径先向 Nix 重新登记。
         {
           home.activation.agentStateMove = lib.hm.dag.entryBetween [ "linkGeneration" ] [ "writeBoundary" ] ''
-            old="$HOME/.local/state/infra/agent"
-            new=${lib.escapeShellArg config.aor.agent.stateDir}
-            if [ -d "$old" ] && [ "$old" != "$new" ]; then
-              if grep -qs '"status": *"active"' "$old"/jobs/*.json; then
-                warnEcho "受管 Run：还有 active 的 Job，状态目录没有搬到 $new。用 infra agent stop 结束它们后再 switch 一次。"
-              else
-                run mkdir -p "$new"
-                for item in jobs accounts; do
-                  if [ -e "$old/$item" ] && [ ! -e "$new/$item" ]; then
-                    run mv "$old/$item" "$new/$item"
-                  fi
-                done
-                run rm -rf "$old/gcroots"
-                run rmdir --ignore-fail-on-non-empty "$old" "$HOME/.local/state/infra"
-              fi
-            fi
+            run env INFRA_AGENT_STATE=${lib.escapeShellArg config.aor.agent.stateDir} \
+              ${lib.optionalString (limits.sharedAccounts != null) "INFRA_AGENT_SHARED_ACCOUNTS=${lib.escapeShellArg limits.sharedAccounts}"} \
+              PYTHONPATH=${package}/lib ${lib.getExe pkgs.python3} -m agentctl.migrate
           '';
         }
         # 让 Rex 在 server 重启后执行受管 Run 上报的恢复命令（见 agentctl/restore.py）。规则不带 flags：

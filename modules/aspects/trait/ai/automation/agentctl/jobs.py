@@ -1,4 +1,4 @@
-"""本机的 Job 登记：<状态目录>/jobs/<job>.json。run 只写这里，不碰 Root。"""
+"""本机的 Job 登记：<状态目录>/host/<主机名>/jobs/<job>.json。run 只写这里，不碰 Root。"""
 import os
 import secrets
 import shutil
@@ -11,7 +11,7 @@ from . import store
 
 
 def path(ctx, job):
-    return ctx.state / "jobs" / f"{job}.json"
+    return ctx.host_state / "jobs" / f"{job}.json"
 
 
 def load(ctx, job):
@@ -23,7 +23,7 @@ def save(ctx, record):
 
 
 def all_local(ctx):
-    d = ctx.state / "jobs"
+    d = ctx.host_state / "jobs"
     records = [store.read(p) for p in sorted(d.glob("*.json"))] if d.exists() else []
     return sorted(records, key=lambda r: r["created"])
 
@@ -70,7 +70,7 @@ def from_root(root, job):
 
 
 def gcroots(ctx, job):
-    return ctx.state / "gcroots" / job["job"]
+    return ctx.host_state / "gcroots" / job["job"]
 
 
 def hold(ctx, job):

@@ -66,6 +66,7 @@ class Case(unittest.TestCase):
             "PATH": f"{HERE / 'fakes'}:{os.environ['PATH']}",
             "PYTHONPATH": str(PKG_PARENT),
             "HOME": str(self.tmp),
+            "GIT_CEILING_DIRECTORIES": str(self.tmp),
             "INFRA_AGENT_STATE": str(state or self.state),
             "INFRA_AGENT_CATALOG": str(self.catalog),
             "INFRA_AGENT_HOST": host,

@@ -35,7 +35,7 @@
     {
       options.aor.agent.stateDir = lib.mkOption {
         default = "${config.home.homeDirectory}/.infra/agent";
-        description = "受管 Run 在本机的用户级目录：Job 登记、账号目录、GC root，以及 harness 的 hook 要用的固定路径。Infra 自己的用户级数据都放在 ~/.infra/<领域>/ 下。";
+        description = "受管 Run 的用户级状态目录，可由多台主机共享。进程登记、账号目录、GC root 与 harness 的 hook 入口按主机存在 host/<主机名>/。Infra 自己的用户级数据都放在 ~/.infra/<领域>/ 下。";
         type = lib.types.str;
       };
       options.aor.agent.launch = lib.mkOption {
