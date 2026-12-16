@@ -360,6 +360,16 @@
 #                启动并收到模型回复。两台的 state、logs 等 SQLite 与 WAL 均在各自的本地 ext4，账号目录里没有 SQLite。
 #                搬迁另在 dgx0014 的隔离环境实测：旧目录引用已登录的测试凭据，搬入 host/dgx0014/accounts 后
 #                登录仍可用。审核已打包的 managed-run SessionStart，首条消息后 Job 登记的编号与 Codex 会话文件一致。
+#
+#   交接（2026-12-16）  agent-review-2 的 5b 收尾提交为 deacd7b，最终复跑 187 项单测通过。
+#     接手目录为 /home/aor/Infra/.claude/worktrees/agent-review-2。下一片从下行「6 协议与 Role」、
+#     本文件的「修订」「第 6 片的验收场景」和 ADR 0003 入手；按场景先写测试，每步通过后在本地提交。
+#     dgx0014 的临时 Nix 环境保留在 /data/aor/agent-review-5b，入口是该目录的 ./ns；
+#     work/build.out 记录 5b 基线的 activationPackage，work/src 是 8e1095d 的快照。验第 6 片时使用新提交构建。
+#     共享账号实测使用私有临时目录，实体的正式 sharedAccounts 配置见 aor@turbo-ai/default.nix。
+#     上一批测试会话已收尾；下一批真实模型验收先列项目和会话数，等用户同意。switch 由用户执行。
+#     分支只在本地提交。stash 中 12-03 的 hwstat 半成品与受管 Run 无关，继续原样保留。
+#
 #   6 协议与 Role  未开始。规则见下面的「修订」。Main Run 以 runs/r1/ 为 Run 目录；运行协议拆成两半并各自送达，
 #                向下的一半写成与 harness 无关、各 harness 各补一段；三个 Role 的说明只留职责；新增 feature；
 #                去掉 Playbook（playbook/、两个 harness 的 Playbook 插件、harness 表的 plugin 字段、
