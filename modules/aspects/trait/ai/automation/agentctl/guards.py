@@ -7,12 +7,6 @@ from .context import Refused
 DEFAULT = {"live_runs": 6, "rounds": 5, "delegations": 30}
 
 
-def _tally(manifest):
-    """累计委派次数记在进行中的 Task 上；没有 Task 时记在 Job 上。"""
-    tasks = manifest.get("tasks") or []
-    return tasks[-1] if tasks and tasks[-1]["status"] == "active" else manifest
-
-
 def check(ctx, manifest, *, live=None, round=None, over_limit=False):
     """live：新开 Run 时，这个 Job 现在存活的 Delegated Run 数。round：发起新一轮时，Run 已跑的轮次。
     返回被越过的护栏（没有越过时为空）。调用者要持有 Root 的锁。"""
@@ -22,7 +16,7 @@ def check(ctx, manifest, *, live=None, round=None, over_limit=False):
         hit.append(f"这个 Job 同时存活的 Delegated Run 已有 {live} 个（上限 {limits['live_runs']}）")
     if round is not None and round >= limits["rounds"]:
         hit.append(f"这个 Run 已经跑了 {round} 轮（上限 {limits['rounds']}）")
-    used = _tally(manifest).get("delegations", 0)
+    used = manifest.get("delegations", 0)
     if used >= limits["delegations"]:
         hit.append(f"累计委派已有 {used} 次（上限 {limits['delegations']}）")
     if hit and not over_limit:
@@ -34,5 +28,4 @@ def check(ctx, manifest, *, live=None, round=None, over_limit=False):
 
 
 def count(manifest):
-    tally = _tally(manifest)
-    tally["delegations"] = tally.get("delegations", 0) + 1
+    manifest["delegations"] = manifest.get("delegations", 0) + 1

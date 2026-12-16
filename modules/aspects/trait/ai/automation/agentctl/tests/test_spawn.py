@@ -5,7 +5,6 @@ class Spawn(Case):
     def setUp(self):
         super().setUp()
         self.start_job()
-        self.ok("begin", "feature", run="r1")
 
     def test_spawn_opens_an_unfocused_tab_that_runs_the_resume_command(self):
         out = self.ok("spawn", "--role", "reviewer", "审阅 open.txt 的改动", run="r1").stdout
@@ -36,6 +35,8 @@ class Spawn(Case):
         self.assertIn(str(self.root), argv[5])
         self.assertIn(str(run_dir), argv[5])
         self.assertNotIn("--plugin-dir", argv)
+        self.assertIn("infra agent report", argv[-1])
+        self.assertIn("收到新指令或答复，做完后再次 report", argv[-1])
         self.assertEqual(launch["cwd"], str(run_dir))
         self.assertEqual(
             {k: launch["env"][k] for k in ("INFRA_AGENT_JOB", "INFRA_AGENT_RUN", "INFRA_AGENT_ROOT")},

@@ -6,15 +6,14 @@ import os
 import re
 import sys
 import unicodedata
-import uuid
 from pathlib import Path
 
-from . import accounts, generation, jobs, launch, records, repos, restore, rex, roots, runs, store, tasks
-from . import records as records_mod
+from . import accounts, generation, jobs, launch, records, repos, restore, rex, roots, runs, store
 from .context import Context, Refused
 
 
 def cmd_run(ctx, args):
+    user_only(ctx, "run")
     catalog = ctx.catalog
     named = accounts.entry(catalog, args.account) if args.account else None
     if named and args.harness and args.harness != named["harness"]:
@@ -26,8 +25,7 @@ def cmd_run(ctx, args):
     accounts.environment(ctx, args.account, acct)  # 账号不可用就不登记 Job
     outer = jobs.find_root(ctx.cwd.parent)
     if outer and args.bare:
-        print(f"提示：{ctx.cwd} 处在另一个 Root 之内（{outer}）。在这里登记 Task 或委派会被拒绝，"
-              f"要做任务请到 {outer} 启动。", file=sys.stderr)
+        print(f"提示：{ctx.cwd} 处在另一个 Root 之内（{outer}）。", file=sys.stderr)
     activation = launch.activation(ctx, ctx.cwd, inherited=True)  # 激活失败就不登记 Job
     session = launch.new_session(entry)
     root = ctx.cwd if args.bare else repos.worktree_root(ctx.cwd)
@@ -53,32 +51,82 @@ def cmd_run(ctx, args):
         records._git_exclude(root)
     scope = {"root": root, "generation": token}
     with generation.locked(scope) if token else nullcontext():
+        if token and spec["access"] == "write":
+            records.require_slot(scope, ctx.host)
+        existing = []
+        if token and spec["access"] == "read":
+            existing = [m for m in records.all_in_generation(scope) if m["status"] != "stopped"]
         job = jobs.create(
             ctx, root=root, harness=harness, role=role, delegates=spec["delegates"],
-            session=session, account=args.account, token=token,
+            session=session, account=args.account, token=token, workdir=ctx.cwd,
         )
-        job["workdir"] = str(ctx.cwd)
         if token:
-            records.ensure(ctx, job)
+            records.ensure(job, spec["access"])
+            if spec["access"] == "write":
+                records.mark_write_overlap(job)
+    if spec["access"] == "read" and existing:
+        print("这个 Root 已有 Job：" + "、".join(
+            f"{m['job']}（{m['role']}，{m['host']}，{m['status']}）" for m in existing))
     if prompt:
-        prompt += f" 新产出写入 {records.job_dir(job)}。"
-    exec_main(ctx, entry, job, activation, prompt=prompt)
+        prompt += f" 新产出写入 {runs.run_dir(job, 'r1')}。"
+    try:
+        exec_main(ctx, entry, job, activation, prompt=prompt)
+    except (OSError, Refused) as exc:
+        if token:
+            try:
+                with generation.locked(job):
+                    summary = records.manifest(job)
+                    summary["status"] = "stopped"
+                    store.write(records.manifest_path(job), summary)
+                    records.journal(job, "job-start-failed")
+            except Refused:
+                # 换代已释放这一代的名额。
+                pass
+        else:
+            job["status"] = "stopped"
+            jobs.save(ctx, job)
+        jobs.release(ctx, job)
+        raise Refused(f"没能启动 Main Run：{exc}") from exc
 
 
 def exec_main(ctx, entry, job, activation=None, resume=False, prompt=None):
-    """在当前 pane 里把进程换成 harness。之后这个进程就是 Main Run。"""
+    """在当前 pane 里启动或接回 Main Run。"""
     root = job["root"]
     workdir = job.get("workdir", root)
     name = job.get("account")
-    acct = accounts.check(ctx.catalog, name, main=True)
+    spec = launch.role_entry(entry, job["role"])
+    acct = accounts.check(ctx.catalog, name, access=spec["access"], main=True)
     env = accounts.environment(ctx, name, acct)
     job["devenv"], wrap = activation or launch.activation(ctx, workdir, inherited=ctx.cwd == Path(workdir))
-    argv = wrap + launch.executable(ctx, job, acct, workdir, launch.command(
-        entry, job["role"], session=job["session"], resume=resume, prompt=prompt,
-        root=root, workdir=workdir, run_dir=str(records.job_dir(job) / "runs/r1")))
-    job["catalog"] = jobs.hold(ctx, job)  # 只供排查：接回时一律用当时的 generation
-    jobs.mark_main(ctx, job)
-    become(ctx, job, "r1", argv, workdir, target=job["job"], env=env)
+    rdir = runs.run_dir(job, "r1")
+    cwd = rdir if spec["cwd"] == "run_dir" else workdir
+
+    with generation.locked(job) if job.get("generation") else nullcontext():
+        latest = jobs.load(ctx, job["job"])
+        if not latest:
+            raise Refused(f"Job {job['job']} 的本机登记已清除。")
+        summary = records.manifest(job) if job.get("generation") else latest
+        if summary["status"] == "stopped":
+            raise Refused(f"Job {job['job']} 已停止，不能接回。记录仍在，可以用 show 查看。")
+        if jobs.main_alive(latest):
+            raise Refused(f"Job {job['job']} 的 Main Run 还在运行（pid {latest['main']['pid']}），不能启动第二份。")
+        if summary.get("access", spec["access"]) != spec["access"]:
+            raise Refused(f"Role {job['role']} 的读写级别已变更。请先 stop，再用新配置 run。")
+        if summary["status"] == "paused":
+            notice = f"Job {job['job']} 仍处于暂停状态。继续工作前执行 infra agent unpause {job['job']}。"
+            print(notice, flush=True)
+            prompt = f"{notice}\n{prompt}" if prompt else notice
+        job["session"] = latest.get("session")
+        if resume and not job["session"]:
+            raise Refused(f"Job {job['job']} 的会话编号还没有记下（这个 agent 程序在第一条消息之后才回报），"
+                          "没有对话可以接回。用 infra agent stop 结束它，再重新 run。")
+        job["delegates"] = spec["delegates"]
+        argv = wrap + launch.executable(ctx, job, acct, cwd, launch.command(
+            entry, job["role"], session=job["session"], resume=resume, prompt=prompt,
+            root=root, workdir=workdir, run_dir=str(rdir)))
+        job["catalog"] = jobs.hold(ctx, job)
+        jobs.mark_main(ctx, job)
+    become(ctx, job, "r1", argv, cwd, target=job["job"], env=env)
 
 
 def become(ctx, job, run, argv, cwd, target, env=None):
@@ -93,8 +141,6 @@ def enter_delegated(ctx, job, run):
     """在当前 pane 里启动或接回一个 Delegated Run。spawn 开出的标签页里跑的就是这个。"""
     if not ctx.in_rex:
         raise Refused("接回 Delegated Run 需要在 Rex 的 pane 里执行：Main Run 要靠 pane 给它发指令。")
-    if job["status"] == "stopped":
-        raise Refused(f"Job {job['job']} 已停止，不能接回。记录仍在，可以用 show 查看。")
     record, argv, cwd, env = runs.enter(ctx, job, run)
     jobs.hold(ctx, job)
     if record["status"] == "interrupted":
@@ -109,8 +155,9 @@ def cmd_resume(ctx, args):
     else:
         root = str(jobs.find_root(ctx.cwd) or ctx.cwd)
         lost = [j for j in jobs.all_local(ctx)
-                if j["host"] == ctx.host and j["root"] == root and j["status"] == "active"
-                and generation.status(j)[0] in ("current", "bare") and not jobs.main_alive(j)]
+                if j["host"] == ctx.host and j["root"] == root
+                and generation.status(j)[0] in ("current", "bare")
+                and records.status(j) in ("active", "paused") and not jobs.main_alive(j)]
         if len(lost) != 1:
             raise Refused("这个 Root 下没有唯一一个丢失了 Main Run 的 Job，请给出编号。用 infra agent list 查看。")
         job, run = lost[0], None
@@ -119,13 +166,6 @@ def cmd_resume(ctx, args):
         runs.reconcile(ctx, job)
     if run not in (None, "r1"):
         return enter_delegated(ctx, job, run)
-    if job["status"] == "stopped":
-        raise Refused(f"Job {job['job']} 已停止，不能接回。记录仍在，可以用 show 查看。")
-    if jobs.main_alive(job):
-        raise Refused(f"Job {job['job']} 的 Main Run 还在运行（pid {job['main']['pid']}），不能启动第二份。")
-    if not job.get("session"):
-        raise Refused(f"Job {job['job']} 的会话编号还没有记下（这个 agent 程序在第一条消息之后才回报），"
-                      "没有对话可以接回。用 infra agent stop 结束它，再重新 run。")
     _, entry = launch.harness_entry(ctx.catalog, job["harness"])
     exec_main(ctx, entry, job, resume=True)
 
@@ -202,7 +242,7 @@ def cmd_close(ctx, args):
         job, run = resolve(ctx, target)
         by_job.setdefault(job["job"], (job, []))[1].append(run)
     for job, run_ids in by_job.values():
-        owned(ctx, job, "close")
+        owned(ctx, job, "close", managed=True)
         runs.close(ctx, job, run_ids, force=args.force)
     print("已关闭：" + "、".join(args.runs))
 
@@ -221,27 +261,81 @@ def cmd_stop(ctx, args):
         return
     owned(ctx, job, "stop")
     if job.get("bare"):
-        job["status"] = "stopped"
-        jobs.save(ctx, job)
+        with store.locked(jobs.path(ctx, job["job"]).parent):
+            latest = jobs.load(ctx, job["job"])
+            latest["status"] = "stopped"
+            jobs.save(ctx, latest)
         jobs.release(ctx, job)
         print(f"Job {job['job']} 已停止。")
         return
     runs.reconcile(ctx, job)
-    busy = runs.holding(job)
-    if busy and not args.force:
-        who = "、".join(f"{r['run']}（{r['role']}，{r['status']}）" for r in busy)
-        raise Refused(f"还有没结束的 Delegated Run：{who}。等它们回报，或加 --force 终止它们。")
-    for record in runs.all_of(job):
-        runs.end(job, record, "exited" if record["status"] in runs.HOLDING else "closed")
-    if job.get("generation"):
-        with generation.locked(job):
-            runs.occupancy(job)
-            tasks.release(job)
+    with generation.locked(job):
+        summary = records.manifest(job)
+        busy = runs.holding(job)
+        if busy and not args.force:
+            who = "、".join(f"{r['run']}（{r['role']}，{r['status']}）" for r in busy)
+            raise Refused(f"还有没结束的 Delegated Run：{who}。等它们回报，或加 --force 终止它们。")
+        for record in runs.all_of(job):
+            runs.end(job, record, "exited" if record["status"] in runs.HOLDING else "closed")
+        runs.occupancy(job)
+        summary["status"] = "stopped"
+        store.write(records.manifest_path(job), summary)
         records.journal(job, "job-stopped")
-    job["status"] = "stopped"
-    jobs.save(ctx, job)
     jobs.release(ctx, job)
     print(f"Job {job['job']} 已停止。记录保留在 {records.job_dir(job)}")
+
+
+def change_pause_state(ctx, args, *, action, before, after):
+    not_from_delegated(ctx, action)
+    job, run = resolve(ctx, args.job)
+    if run not in (None, "r1") or (ctx.is_main and job["job"] != ctx.job):
+        raise Refused(f"{action} 的对象只能是你自己的 Job 或用户指定的 Job。")
+    owned(ctx, job, action)
+    if job.get("bare"):
+        raise Refused(f"裸会话没有受管 Job 状态，不能 {action}。")
+    runs.reconcile(ctx, job)
+    with generation.locked(job):
+        summary = records.manifest(job)
+        if summary["status"] != before:
+            raise Refused(f"Job {job['job']} 的状态是 {summary['status']}，不能 {action}。")
+        if after == "paused":
+            holding = [o["run"] for o in runs.occupancy(job) if o["job"] == job["job"]]
+            if holding:
+                raise Refused("仍有子 Run 持有占用登记：" + "、".join(holding)
+                              + "。等它们回报，或逐个 close。")
+            snap = repos.snapshot(job["root"])
+            runs.require_clean(snap, "暂停")
+            summary["paused_heads"] = snap["heads"]
+            message = f"Job {job['job']} 已暂停。继续之前不要再改项目文件。"
+        else:
+            if summary["access"] == "write":
+                records.require_slot(job, ctx.host)
+            changes = repos.moved(summary.pop("paused_heads"), repos.heads(job["root"]))
+            lines = [f"{c['repo']}：{repos.short(c['from'])} → {repos.short(c['to'])}" for c in changes]
+            message = (f"Job {job['job']} 已继续。先用 infra agent show 核对记录再继续。\n"
+                       + ("暂停期间各仓 HEAD 的变化：\n" + "\n".join(lines) if lines
+                          else "暂停期间各仓 HEAD 没有变化。"))
+        summary["status"] = after
+        store.write(records.manifest_path(job), summary)
+        if after == "active" and summary["access"] == "write":
+            records.mark_write_overlap(job)
+        records.journal(job, f"job-{after}")
+    print(message)
+    if ctx.is_user:
+        latest = jobs.load(ctx, job["job"])
+        if latest and jobs.main_alive(latest) and (block := latest["main"].get("block")):
+            try:
+                rex.send(block, message)
+            except Refused as e:
+                print(f"提示：状态已更新。{e}", file=sys.stderr)
+
+
+def cmd_pause(ctx, args):
+    change_pause_state(ctx, args, action="pause", before="active", after="paused")
+
+
+def cmd_unpause(ctx, args):
+    change_pause_state(ctx, args, action="unpause", before="paused", after="active")
 
 
 def cmd_reset(ctx, args):
@@ -272,13 +366,10 @@ def cmd_unlock(ctx, args):
         raise Refused("没有当前代")
     generation.check(job)
     cleared = runs.unlock_preview(job)
-    task = store.read(tasks.lock_path(job))
     print(f"Root：{root}")
-    if task:
-        print(f"  Task 锁：{task['playbook']}（Job {task['job']}，主机 {task['host']}）")
     for o in cleared:
         print(f"  占用登记：{o['job']}/{o['run']}（{o['access']}，主机 {o['host']}）")
-    if not task and not cleared:
+    if not cleared:
         print("  没有登记。")
         return
     print("清除后，别的 Run 可以在仍有 agent 工作的 Root 上启动。输入 yes 确认：", end="", flush=True)
@@ -289,24 +380,31 @@ def cmd_unlock(ctx, args):
 
 
 def cmd_list(ctx, args):
-    records = jobs.all_local(ctx)
+    entries = jobs.all_local(ctx)
     root = jobs.find_root(ctx.cwd)
     if root:  # 当前 Root 下由别的主机启动的 Job
-        known = {r["job"] for r in records}
-        for d in sorted((records_mod.agent_dir(root) / "jobs").glob("*")):
+        known = {r["job"] for r in entries}
+        for d in sorted((records.agent_dir(root) / "jobs").glob("*")):
             other = jobs.from_root(root, d.name) if d.is_dir() and d.name not in known else None
             if other:
-                records.append(other)
-    known = {r["job"] for r in records}
+                entries.append(other)
+    known = {r["job"] for r in entries}
     for path in sorted((ctx.state / "locations").glob("*.json")):
         if path.stem not in known:
-            records.append(jobs.locate(ctx, path.stem))
-    for record in records:
+            job = jobs.locate(ctx, path.stem)
+            if job:
+                entries.append(jobs.from_root(job["root"], job["job"]) or job)
+    for record in entries:
+        state, _ = generation.status(record)
+        if state == "current":
+            record["status"] = records.status(record)
+        elif state != "bare":
+            record.setdefault("status", state)
         record["local"] = record["host"] == ctx.host
     if args.json:
-        print(json.dumps(records, ensure_ascii=False, indent=1))
+        print(json.dumps(entries, ensure_ascii=False, indent=1))
         return
-    for r in records:
+    for r in entries:
         print(f"{r['job']}  {r['status']:8}  {r['role'] or '-':13}  {r['host']}  {r['root']}")
 
 
@@ -330,7 +428,7 @@ def resolve(ctx, target=None):
     root = jobs.find_root(ctx.cwd)
     if job_id:
         job = jobs.load(ctx, job_id) or jobs.locate(ctx, job_id)
-        if job and job["status"] == "remote" and generation.status(job)[0] == "current":
+        if job and job.get("status") == "remote" and generation.status(job)[0] == "current":
             job = jobs.from_root(Path(job["root"]), job_id) or job
         if not job and root:
             job = jobs.from_root(root, job_id)
@@ -338,14 +436,15 @@ def resolve(ctx, target=None):
             raise Refused(f"找不到 Job {job_id}。用 infra agent list 查看可用的编号。")
         return job, run
     here = [j for j in jobs.all_local(ctx)
-            if j["status"] == "active" and j["root"] == str(root or ctx.cwd)]
+            if j["root"] == str(root or ctx.cwd) and generation.status(j)[0] in ("current", "bare")
+            and records.status(j) in ("active", "paused")]
     if len(here) != 1:
         raise Refused("这里不能确定是哪个 Job，请给出编号。用 infra agent list 查看。")
     return here[0], run
 
 
-def owned(ctx, job, action):
-    if job["host"] != ctx.host:
+def owned(ctx, job, action, *, managed=False):
+    if job["host"] != ctx.host or ctx.environ.get("INFRA_AGENT_ELSEWHERE"):
         raise Refused(
             f"Job {job['job']} 归属主机 {job['host']}，{action} 只能在那台机器上执行。"
             "在这里可以用 list 和 show 查看。"
@@ -353,6 +452,8 @@ def owned(ctx, job, action):
 
 
     generation.check(job)
+    if managed and job.get("bare"):
+        raise Refused(f"裸会话没有 Delegated Run，不能 {action}。")
     if not jobs.path(ctx, job["job"]).is_file():
         raise Refused("找不到这个 Job 的本机进程登记，不能执行控制动作。")
 
@@ -376,32 +477,15 @@ def delegating_job(ctx):
     job = caller_job(ctx)
     if not ctx.is_main or not job["delegates"]:
         raise Refused("这个 Run 没有委派权：只有带委派权的 Main Run 能调用这个动作。")
-    if job["status"] == "stopped":
-        raise Refused(f"Job {job['job']} 已停止，不能再登记 Task 或委派。请用户重新执行 infra agent run。")
     owned(ctx, job, "这个动作")
     return job
-
-
-def cmd_begin(ctx, args):
-    tasks.begin(ctx, delegating_job(ctx), args.playbook)
-    print(f"已登记 Task：{args.playbook}")
-
-
-def cmd_finish(ctx, args):
-    job = delegating_job(ctx)
-    runs.reconcile(ctx, job)
-    busy = runs.holding(job)
-    if busy:
-        who = "、".join(f"{r['run']}（{r['status']}）" for r in busy)
-        raise Refused(f"还有持有占用登记的 Delegated Run：{who}。等它们回报，或先 close。")
-    task = tasks.finish(ctx, job, abandon=args.abandon)
-    print(f"Task {task['playbook']} 已结束：{task['status']}")
 
 
 def cmd_spawn(ctx, args):
     if ctx.is_delegated:
         raise Refused("Delegated Run 不能再委派：委派只有一层。需要帮手时用 harness 内置的子 agent。")
     job = delegating_job(ctx)
+    records.require_active(job)
     runs.reconcile(ctx, job)
     run = runs.spawn(ctx, job, role=args.role, workdir=args.workdir or ctx.cwd,
                      ticket=args.ticket, label=args.label, over_limit=args.over_limit,
@@ -424,7 +508,7 @@ def cmd_send(ctx, args):
     job, run = resolve(ctx, args.run)
     if run is None:
         raise Refused("send 要给出 Run 编号，例如 r2。用 infra agent show 查看。")
-    owned(ctx, job, "send")
+    owned(ctx, job, "send", managed=True)
     record = runs.send(ctx, job, run, args.message, over_limit=args.over_limit)
     print(f"已发给 {run}：第 {record['round']} 轮，running")
     note_untracked(record)
@@ -462,7 +546,7 @@ def cmd_session(ctx, args):
                 path = jobs.path(ctx, ctx.job)
                 with store.locked(path.parent):
                     latest = store.read(path)
-                    if latest and latest["status"] == "active":
+                    if latest and latest.get("status") != "stopped":
                         if not latest.get("bare"):
                             identity = env_job(ctx)
                             if identity["generation"] != latest["generation"]:
@@ -483,7 +567,7 @@ def cmd_report(ctx, args):
 def cmd_wait(ctx, args):
     not_from_delegated(ctx, "wait")
     job, _ = resolve(ctx)
-    owned(ctx, job, "wait")
+    owned(ctx, job, "wait", managed=True)
     result = runs.wait(ctx, job, args.runs, timeout=args.timeout)
     lines = [f"{c['run']} {c['status']}" for c in result["changed"]]
     lines += [f"{a['run']} 需要用户处理：{a['about']}（pane {a['block']}）。请告诉用户，不要代答；"
@@ -514,8 +598,24 @@ def cmd_show(ctx, args):
         emit(args, view, f"{about}。任务材料：{materials}。当前一代：{generation.describe(current)}")
         return
     if state == "bare":
-        view = {**job, "task": None, "runs": [], "occupancy": []}
+        view = {**job, "runs": [], "occupancy": []}
         emit(args, view, render_job(view))
+        return
+    summary = records.manifest(job)
+    main = {
+        **{key: summary[key] for key in ("role", "access", "status", "harness", "workdir")},
+        "run": "r1", "run_dir": str(runs.run_dir(job, "r1")), "account": job.get("account"),
+        "block": (job.get("main") or {}).get("block"),
+    }
+    if ctx.host != job["host"] or ctx.environ.get("INFRA_AGENT_ELSEWHERE"):
+        main["liveness"] = "存活未核实"
+    elif job.get("main") and not jobs.main_alive(job):
+        main["liveness"] = "Main Run 的进程已不在"
+    if summary.get("review_start"):
+        main["review"] = runs.review_snapshot(
+            summary["review_start"], repos.heads(job["root"]), overlap=summary["write_overlap"])
+    if run == "r1":
+        emit(args, main, render_run(main))
         return
     if run:
         view = runs.load(job, run)
@@ -523,7 +623,9 @@ def cmd_show(ctx, args):
             raise Refused(f"Job {job['job']} 里没有 Run {run}。")
         runs.display(ctx, job, [view])
     else:
-        view = {**job, "task": tasks.current(job), "occupancy": runs.occupancy(job, observe=ctx),
+        view = {**job, "status": summary["status"], "main_run": main,
+                "delegations": summary.get("delegations", 0),
+                "occupancy": runs.occupancy(job, observe=ctx),
                 "runs": runs.display(ctx, job, runs.all_of(job))}
     emit(args, view, render_run(view) if run else render_job(view))
 
@@ -536,10 +638,13 @@ def via(record):
 
 
 def render_run(r):
-    lines = [f"{r['run']}  {r['role']}（{r['access']}）  {r['status']}  第 {r['round']} 轮{via(r)}",
-             f"  Workdir：{r['workdir']}",
-             f"  pane：{r.get('block', '无')}",
-             f"  票据：{r['ticket'].splitlines()[0]}"]
+    round_label = f"  第 {r['round']} 轮" if "round" in r else ""
+    lines = [f"{r['run']}  {r['role']}（{r['access']}）  {r['status']}{round_label}{via(r)}",
+             f"  Workdir：{r['workdir']}", f"  pane：{r.get('block') or '无'}"]
+    if r.get("run_dir"):
+        lines.append(f"  本 Run 的目录：{r['run_dir']}")
+    if r.get("ticket"):
+        lines.append(f"  票据：{r['ticket'].splitlines()[0]}")
     if r.get("liveness"):
         lines.append("  " + r["liveness"])
     if r.get("devenv"):
@@ -548,7 +653,7 @@ def render_run(r):
         lines.append(f"  需要用户处理：{r['attention']['about']}")
     if r["status"] == "interrupted":
         lines.append("  进程中断后已接回，对话还在：用 send 让它继续，或者 close")
-    for rep in r["reports"]:
+    for rep in r.get("reports", []):
         lines.append(f"  第 {rep['round']} 轮回报 {rep['verdict']}：{rep['evidence']}")
         changes = rep.get("changes")
         if changes is not None:
@@ -561,23 +666,28 @@ def render_run(r):
     review = r.get("review")
     if review and review["uncommitted"]:
         lines.append("  这次审阅针对的是未提交状态")
+    if (review or {}).get("write_overlap"):
+        lines.append("  期间同一个 Root 有执行中的写 Job")
     for reason in (review or {}).get("stale", []):
         lines.append(f"  审阅已过期：{reason}")
     return "\n".join(lines)
 
 
 def render_job(v):
-    task = v["task"]
     lines = [
         f"Job {v['job']}  {v['status']}  Role {v['role'] or '无'}  主机 {v['host']}{via(v)}",
         f"  Root：{v['root']}",
         f"  开发环境：{v.get('devenv', '未记录')}",
         f"  记录目录：{records.job_dir(v)}",
-        f"  Task：{task['playbook']}（{task['status']}）" if task else "  Task：无",
     ]
+    if "main_run" in v:
+        lines.append(render_run(v["main_run"]))
     held = "、".join(f"{o['job']}/{o['run']}（{o['access']}）" for o in v["occupancy"])
     lines.append(f"  占用登记：{held or '无'}")
-    lines += [render_run(r) for r in v["runs"]] or ["没有 Delegated Run。"]
+    if v["runs"]:
+        lines.extend("  " + line for r in v["runs"] for line in render_run(r).splitlines())
+    else:
+        lines.append("没有 Delegated Run。")
     return "\n".join(lines)
 
 
@@ -626,20 +736,20 @@ def parser():
 
     sub.add_parser("reset", help="预览并重置整代，保留任务材料").set_defaults(fn=cmd_reset)
 
-    s = sub.add_parser("unlock", help="强制解除当前项目目录的占用和任务锁（只限用户本人）")
+    s = sub.add_parser("unlock", help="强制解除当前 Root 的占用登记（只限用户本人）")
     s.set_defaults(fn=cmd_unlock)
 
     s = sub.add_parser("list", help="列出会话")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_list)
 
-    s = sub.add_parser("begin", help="开始一项任务（由 /infra:<名字> 流程调用）")
-    s.add_argument("playbook")
-    s.set_defaults(fn=cmd_begin)
+    s = sub.add_parser("pause", help="暂停 Job 并释放写 Job 名额")
+    s.add_argument("job", nargs="?", help="Job 编号，省略时取当前 Job")
+    s.set_defaults(fn=cmd_pause)
 
-    s = sub.add_parser("finish", help="结束当前任务")
-    s.add_argument("--abandon", action="store_true", help="放弃而不是完成")
-    s.set_defaults(fn=cmd_finish)
+    s = sub.add_parser("unpause", help="继续暂停的 Job 并核对各仓 HEAD")
+    s.add_argument("job", nargs="?", help="Job 编号，省略时取当前 Job")
+    s.set_defaults(fn=cmd_unpause)
 
     s = sub.add_parser("spawn", help="委派一个子 agent 去做一部分工作")
     s.add_argument("--role", required=True)

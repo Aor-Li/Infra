@@ -5,7 +5,6 @@ class Report(Case):
     def setUp(self):
         super().setUp()
         self.start_job()
-        self.ok("begin", "feature", run="r1")
         self.ok("spawn", "--role", "reviewer", "审阅", run="r1")
         self.run_dir = self.root / ".infra-agent/jobs" / self.job / "runs" / "r2"
 

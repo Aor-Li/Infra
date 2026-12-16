@@ -20,12 +20,15 @@ CATALOG = {
     "harnesses": {
         "fake": {
             "session": {"new": ["--session-id", "{session}"], "resume": ["--resume", "{session}"]},
-            "plugin": ["--plugin-dir", "/store/infra-plugin"],
             "bare": {"argv": ["fake-harness"]},
             "roles": {
                 "orchestrator": {
                     "access": "write", "delegates": ["reviewer", "implementer"], "cwd": "workdir",
                     "argv": ["fake-harness", "--role", "orchestrator", "--", "{prompt}"],
+                },
+                "feature": {
+                    "access": "write", "delegates": ["reviewer", "implementer"], "cwd": "workdir",
+                    "argv": ["fake-harness", "--role", "feature", "--", "{prompt}"],
                 },
                 "reviewer": {
                     "access": "read", "delegates": [], "cwd": "run_dir",

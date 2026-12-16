@@ -10,14 +10,20 @@
 {
   den.aspects.ai.role = {
     includes = [
+      den.aspects.ai.role.feature
       den.aspects.ai.role.orchestrator
       den.aspects.ai.role.implementer
       den.aspects.ai.role.reviewer
     ];
 
     homeManager =
-      { lib, ... }:
+      { config, lib, ... }:
       {
+        config.assertions = lib.mapAttrsToList (name: role: {
+          assertion = role.access != "read" || role.delegates == [ ];
+          message = "Role ${name} 是只读的，delegates 必须为空。";
+        }) config.aor.agent.roles;
+
         options.aor.agent.roles = lib.mkOption {
           default = { };
           description = "Role 的定义，按名字索引。由各 harness 渲染成启动说明。";

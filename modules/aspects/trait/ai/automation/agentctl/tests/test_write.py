@@ -8,7 +8,6 @@ class Write(Case):
         super().setUp()
         self.base = self.commit("a.txt", "one\n")
         self.start_job()
-        self.ok("begin", "feature", run="r1")
 
     def implementer(self, ticket="实现 a"):
         self.ok("spawn", "--role", "implementer", ticket, run="r1")
@@ -41,7 +40,7 @@ class Write(Case):
         shown = self.json("show", run="r1")
         self.assertEqual([r["run"] for r in shown["runs"]], ["r2"])
         self.assertEqual(shown["runs"][0]["review"]["stale"], [])  # 没跑起来的写 Run 不让审阅过期
-        self.assertEqual(shown["task"]["delegations"], 1)
+        self.assertEqual(shown["delegations"], 1)
         self.assertEqual(self.ok("spawn", "--role", "implementer", "写", run="r1").stdout.strip(), "r3")
 
     def test_delegating_a_write_is_refused_when_tracked_files_have_uncommitted_changes(self):

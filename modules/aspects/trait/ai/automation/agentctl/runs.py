@@ -6,6 +6,11 @@ from pathlib import Path
 from . import accounts, generation, guards, jobs, launch, records, repos, restore, rex, store
 from .context import Refused
 
+REPORT_PROTOCOL = """做完后执行 `infra agent report <done|failed|blocked>`，正文从标准输入给出，先写结论，再列证据。
+done 表示票据完成，failed 表示没能完成，blocked 表示需要委派者答复。范围不清、需要对方决定，
+或操作被拒绝而无法继续时，按 blocked 回报并写明缘由；不要换写法绕过。
+回报后留在原地；收到新指令或答复，做完后再次 report。"""
+
 HOLDING = {"running", "blocked", "interrupted"}
 ENDED = {"exited", "closed"}  # 进程已经不在，对话续不上
 
@@ -93,7 +98,7 @@ def with_attention(job, records_of_job):
 
 
 def observed_status(ctx, host, record):
-    if host != ctx.host:
+    if host != ctx.host or ctx.environ.get("INFRA_AGENT_ELSEWHERE"):
         record["liveness"] = "存活未核实"
     elif record["status"] == "running" and (record.get("proc") or record.get("block")) and not alive(record):
         record.update(status="exited", liveness="进程已不在，尚未对账")
@@ -102,6 +107,8 @@ def observed_status(ctx, host, record):
 def display(ctx, job, records_of_job):
     for record in records_of_job:
         observed_status(ctx, job["host"], record)
+    for record in records_of_job:
+        record["run_dir"] = str(run_dir(job, record["run"]))
     return with_attention(job, review_state(job, records_of_job))
 
 
@@ -138,14 +145,13 @@ def _require_free(job, access):
 
 def _acquire(job, run, access):
     """写下占用登记。调用者已经用 _require_free 检查过，并且把 Run 的状态存成了 running。"""
-    root = job["root"]
     store.write(_occupancy_dir(job) / f"{job['job']}-{run}.json", {
         "job": job["job"], "run": run, "host": job["host"], "access": access,
         "run_dir": str(meta_run(job, run)), "since": time.time(),
     })
 
 
-def _require_clean(snap):
+def require_clean(snap, action):
     """委派写之前：已跟踪文件的未提交修改或暂存内容会和 Delegated Run 的提交混在一起，拒绝。"""
     if not snap["dirty"]:
         return
@@ -154,7 +160,7 @@ def _require_clean(snap):
         for repo, files in sorted(snap["dirty"].items())
     ]
     raise Refused(
-        "委派写的 Run 之前工作区必须干净，这些仓有已跟踪文件的未提交修改或暂存内容：\n"
+        f"{action}之前工作区必须干净，这些仓有已跟踪文件的未提交修改或暂存内容：\n"
         + "\n".join(lines) + "\n先提交或 stash，再重试。"
     )
 
@@ -163,7 +169,7 @@ def _round(root, access, number, ticket):
     """一轮开始时的记录：票据和各仓此刻的状态。写的 Run 先过干净检查。"""
     snap = repos.snapshot(root)
     if access == "write":
-        _require_clean(snap)
+        require_clean(snap, "委派写入")
     return {"round": number, "started": time.time(), "ticket": ticket, **snap}
 
 
@@ -193,6 +199,7 @@ def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False, harn
     devenv, _ = launch.activation(ctx, workdir, elsewhere=_elsewhere(acct))
 
     with generation.locked(job):
+        records.require_active(job)
         m = records.manifest(job)
         live = sum(r["status"] not in ENDED for r in all_of(job))
         over = guards.check(ctx, m, live=live, over_limit=over_limit)
@@ -222,7 +229,7 @@ def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False, harn
                 + ("注意：工作区有未提交的修改，这次看到的是未提交状态，回报里请写明。\n"
                    if first["dirty"] else "")
                 + (f"{acct['note']}\n" if acct and acct.get("note") else "")
-                + f"\n{ticket}"
+                + f"\n{REPORT_PROTOCOL}\n\n票据：\n{ticket}"
             ),
         }
         save(job, record)
@@ -244,6 +251,7 @@ def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False, harn
         raise Refused(f"{e}\n这次委派记为 {run}（exited），占用登记已释放；排除原因后重新 spawn。")
     try:
         with generation.locked(job):
+            records.require_active(job)
             record = load(job, run)  # 标签页里的进程可能已经登记了自己
             record.setdefault("window", window)
             record.setdefault("block", block)
@@ -273,9 +281,16 @@ def enter(ctx, job, run):
             raise Refused(f"Job {job['job']} 里没有 Run {run}。")
         if record["status"] == "closed":
             raise Refused(f"Run {run} 已经 close，不能接回。需要继续时用 spawn 开一个新的 Run。")
+        state = records.status(job)
+        if state == "stopped":
+            records.require_active(job)
+        before = record["status"]
+        if state == "paused" and (before in HOLDING or before == "exited"):
+            raise Refused(f"Job {job['job']} 已暂停，先执行 infra agent unpause {job['job']}，"
+                          f"再执行 infra agent resume {job['job']}/{run}。")
         session = session_of(job, record)
         first = not record.get("launched") or not session  # 会话还没建立就中断了：重新开始
-        if not first and alive(record):
+        if record.get("launched") and alive(record):
             raise Refused(f"Run {run} 的进程还在运行（pane {record.get('block')}），不能启动第二份。")
         _, entry = launch.harness_entry(catalog, record.get("harness") or job["harness"])
         spec = launch.role_entry(entry, record["role"])
@@ -283,10 +298,10 @@ def enter(ctx, job, run):
         acct = accounts.check(catalog, name, access=record["access"])
         env = accounts.environment(ctx, name, acct)
         record["devenv"], wrap = launch.activation(ctx, record["workdir"], elsewhere=_elsewhere(acct))
-        before = record["status"]
-        if not first and before in ("running", "exited", "interrupted"):
-            if before == "exited":
-                _require_free(job, record["access"])
+        if before == "exited":
+            _require_free(job, record["access"])
+            record["status"] = "running" if first else "interrupted"
+        elif not first and before in ("running", "interrupted"):
             record["status"] = "interrupted"
         rdir = run_dir(job, run)
         cwd = rdir if spec["cwd"] == "run_dir" else Path(record["workdir"])
@@ -319,6 +334,7 @@ def send(ctx, job, run, message, over_limit=False):
     reconcile(ctx, job)
     root = job["root"]
     with generation.locked(job):
+        records.require_active(job)
         record = load(job, run)
         if record is None:
             raise Refused(f"Job {job['job']} 里没有 Run {run}。")
@@ -353,11 +369,15 @@ def send(ctx, job, run, message, over_limit=False):
     try:
         rex.send(record["block"], f"{head}，做完后再次执行 infra agent report：\n\n{message}")
     except Refused:
-        if new_round:
-            record["rounds"].pop()
-            record["round"] -= 1
-        record["status"] = before
-        save(job, record)
+        with generation.locked(job):
+            latest = load(job, run)
+            if latest["status"] == "running" and latest["publication"] == record["publication"]:
+                if new_round:
+                    record["rounds"].pop()
+                    record["round"] -= 1
+                record["status"] = before
+                save(job, record)
+                occupancy(job)
         raise
     records.journal(job, "run-sent", run=run, round=record["round"], new_round=new_round)
     if over:
@@ -414,16 +434,16 @@ def overlay(job, record):
 def reconcile(ctx, job):
     """沙箱之外的动作在读记录前先对账：进程消失而没有回报的 Run 记为 exited，
     只读 Run 自己写下的回报补记进 journal，失效的占用登记清掉。"""
-    root = job["root"]
+    if job["host"] != ctx.host or ctx.environ.get("INFRA_AGENT_ELSEWHERE"):
+        raise Refused(f"只能在归属主机 {job['host']} 上对账。")
     if not records.manifest_path(job).exists():
         return
-    owner = job["host"] == ctx.host
     with generation.locked(job):
         m = records.manifest(job)
         seen = m.setdefault("journaled_reports", {})
         for record in all_of(job):
             run = record["run"]
-            if owner and record["status"] == "running" and (record.get("block") or record.get("proc")):
+            if record["status"] == "running" and (record.get("block") or record.get("proc")):
                 if not alive(record):
                     record = load(job, run)  # 可能刚好在这一刻回报了
                     if record["status"] == "running":
@@ -494,12 +514,17 @@ def review_state(job, records_of_job):
             f"之后有写的 Run 运行过：{w['job']}/{w['run']}"
             for w, started in writers if started > base["started"]
         })
-        stale += [
-            f"{c['repo']} 的 HEAD 已从 {repos.short(c['from'])} 变为 {repos.short(c['to'])}"
-            for c in repos.moved(base["heads"], now)
-        ]
-        record["review"] = {"uncommitted": bool(base["dirty"]), "stale": stale}
+        record["review"] = review_snapshot(base, now)
+        record["review"]["stale"][:0] = stale
     return records_of_job
+
+
+def review_snapshot(base, now, overlap=False):
+    stale = [
+        f"{c['repo']} 的 HEAD 已从 {repos.short(c['from'])} 变为 {repos.short(c['to'])}"
+        for c in repos.moved(base["heads"], now)
+    ]
+    return {"uncommitted": bool(base["dirty"]), "write_overlap": overlap, "stale": stale}
 
 
 def holding(job):
@@ -509,19 +534,19 @@ def holding(job):
 def close(ctx, job, run_ids, force=False):
     """关闭 Delegated Run 的 pane。关闭后它的对话上下文不能再续上。"""
     reconcile(ctx, job)
-    targets = []
-    for run in run_ids:
-        record = load(job, run)
-        if record is None:
-            raise Refused(f"Job {job['job']} 里没有 Run {run}。")
-        if record["status"] == "running" and not force:
-            raise Refused(
-                f"Run {run} 还在 running。等它回报，或加 --force 终止它（它这一轮的工作不会有回报）。"
-            )
-        targets.append(record)
-    for record in targets:
-        end(job, record, "closed")
     with generation.locked(job):
+        targets = []
+        for run in run_ids:
+            record = load(job, run)
+            if record is None:
+                raise Refused(f"Job {job['job']} 里没有 Run {run}。")
+            if record["status"] == "running" and not force:
+                raise Refused(
+                    f"Run {run} 还在 running。等它回报，或加 --force 终止它（它这一轮的工作不会有回报）。"
+                )
+            targets.append(record)
+        for record in targets:
+            end(job, record, "closed")
         occupancy(job)
 
 
@@ -542,16 +567,7 @@ def unlock_preview(job):
 
 
 def unlock(job):
-    """强制清除这个 Root 的占用登记和 Task 锁，不看状态、不看归属主机。"""
-    from . import tasks
+    """强制清除这个 Root 的占用登记。"""
     with generation.locked(job):
         for p in _occupancy_dir(job).glob("*.json"):
             p.unlink()
-        held = store.read(tasks.lock_path(job))
-        if held:
-            mp = records.manifest_path({**job, "job": held["job"]})
-            m = store.read(mp)
-            if m and m["tasks"]:
-                m["tasks"][-1].update(status="abandoned", ended=time.time(), unlocked=True)
-                store.write(mp, m)
-            tasks.lock_path(job).unlink()

@@ -73,7 +73,7 @@ class Registry(PausedProcess):
         root = share / "project"
         root.mkdir()
         self.assertIn("~/.infra", self.ok("run", cwd=root).stderr)
-        self.assertNotIn("~/.infra", self.ok("run", cwd=root, state=alias / "state").stderr)
+        self.assertNotIn("~/.infra", self.ok("run", "--role", "reviewer", cwd=root, state=alias / "state").stderr)
         sibling = self.tmp / "share-more"
         sibling.mkdir()
         self.assertNotIn("~/.infra", self.ok("run", cwd=sibling).stderr)

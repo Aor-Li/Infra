@@ -45,7 +45,7 @@ class JobIds(Case):
                 first.set()
                 self.assertTrue(release.wait(5))
             return job
-        args = Namespace(account=None, harness=None, bare=False, role="orchestrator", force=False, continue_from=None)
+        args = Namespace(account=None, harness=None, bare=False, role="reviewer", force=False, continue_from=None)
         def start(host):
             ctx = Context(self.env(host=host, state=self.tmp / host), self.root)
             cli.cmd_run(ctx, args)

@@ -1,6 +1,6 @@
-# 关掉它你会失去：受管 Run——`infra agent` 背后的程序 agentctl、Playbook 与运行协议。
+# 关掉它你会失去：受管 Run——`infra agent` 背后的程序 agentctl 与运行协议。
 #
-# 状态：第 1 至 5b 片已实现并验收。正文描述当前行为；第 6 至 8 片的设计见文末「修订」。
+# 状态：第 1 至 5b 片已验收，第 6 片已实现。第 7 至 8 片的设计见文末「修订」。
 # 取舍见 docs/adr/0003-managed-agent-execution.md，分层验收结果见分片表。
 #
 # ── 术语 ──────────────────────────────────────────────────────────────────────────────────────
@@ -12,9 +12,6 @@
 # Delegated Run   由 `infra agent spawn` 启动的 Run，不能再委派。
 # Job             一次 `infra agent run` 建立的身份，对应一段 Main Run 的对话。不对应专用的 Rex session。
 # Root            带 Role 的 Job 所属的检出顶层；仓外取启动目录，记录放在 <Root>/.infra-agent/。Root 之间不允许嵌套。
-# Playbook        一类任务的标准做法：`infra` 插件里由人触发的 skill，写成 /infra:<名字>。
-# Task            在 Job 里调用一次 Playbook 产生的具体目标。一个 Root 同时只有一个进行中的 Task。
-#                 写给 agent 的文字里写成「Job 的当前 Task」。
 # Workdir         一个 Run 启动所在的目录，可以是 Root 下任意目录。
 # 占用登记        记在 <Root>/.infra-agent/ 的登记：哪个 Run 正以读或写的方式使用这个 Root。只决定新的
 #                 Delegated Run 能否启动，不限制任何进程读写文件。
@@ -24,7 +21,7 @@
 #
 # ── 委派 ──────────────────────────────────────────────────────────────────────────────────────
 #
-# 委派深度恒为 1：委派权来自 Role 的 `delegates` 字段，Delegated Run 调用 spawn 被拒绝。
+# 这一片的委派深度是 1：委派权来自 Role 的 `delegates`，Delegated Run 调用 spawn 被拒绝。
 # harness 内置的子 agent 和内置 Workflow 工具默认对所有 Role 可用，短任务不必外部化；Role 的
 # `subagents = false` 关掉它们（Claude 去掉工具，Codex 只能写进说明，见各自的 .nix）。
 # 调用者是谁，由程序在启动 Run 时写入的 Run 编号判断。
@@ -32,22 +29,19 @@
 # 三个计数护栏，默认值放本 aspect 的 settings：
 #   一个 Job 同时存活的 Delegated Run   6    回报过但还没 close 的也算：它的进程还在
 #   一个 Run 的轮次                      5
-#   一个 Task 的累计委派次数            30    spawn 和每个新的一轮各算一次；没有 Task 时记在 Job 上
+#   一个 Job 的累计委派次数             30    spawn 和每个新的一轮各算一次
 # 触发时 spawn / send 拒绝，要求先向用户说明并取得同意；同意后带 --over-limit 重试，记入 journal。
 # 程序无法验证同意。订阅账号下无法按金额设上限（--max-budget-usd 只对非交互模式有效）。
 #
-# ── Playbook 与 Task ──────────────────────────────────────────────────────────────────────────
+# ── 协议与 Role ───────────────────────────────────────────────────────────────────────────────
 #
-# Playbook 放 playbook/<名字>/，由各 harness 打成名为 `infra` 的插件，只叠加给有委派权的 Main Run。它不是
-# 程序执行的固定流程：正文告诉模型这类任务怎么做，第一步是 `infra agent begin <名字>`。名字只是标签，程序
-# 存进 manifest 用于显示，不校验、不据此改变行为。正文与 harness 无关，只写一份；触发的写法随 harness：
-# Claude 是 /infra:<名字>，Codex 是输入 `$` 从列表里选 infra:<名字>。正文按 Claude 的能力写（后台命令），
-# 别的 harness 做法不同的地方，由它在渲染 Role 时补一段说明（见 ../harness/codex/codex.nix 的 delegating）。首版只有 /infra:feature；候选 fix、study；持续职责
-# /infra:watch 需要可靠的事件唤醒，属后续切片。
-#
-# 上游 skill 原文不动。定制分四级，能用前面的就不用后面的：
-#   配置 → 在 Role 或 Playbook 里外加说明 → 另起名字的包装 skill → nix 补丁
-# 个人的 tracker 说明在 Infra 维护一份，Job 启动时注入并指向 Job 记录目录；记下所参照上游模板的哈希。
+# 流程随 Role 启动。feature 保持目标和验收标准在本 Run 的 spec.md，并按实现、审阅、交付推进。
+# 第 6 片先用 run --role feature 启动；第 7 片接通委派树之后再加入 orchestrator 的 delegates。
+# Role 的说明只写职责。只读 Role 的 delegates 必须为空，求值期检查；只读的拆分用 harness 内置的子 agent。
+# 运行协议分两段。向下的正文在本 aspect，和各 harness 自己的等待方式一起接在有委派权的 Role 说明后。
+# 向上的回报规则由 spawn 放进初始输入，和 Root、Workdir、本 Run 的目录、票据一起送达。
+# Main Run 向用户交付，Delegated Run 用 report 回报。--bare 不带 Role 或运行协议。
+# r1 是 Main Run 的目录，具有与 Delegated Run 相同的材料位置；它没有轮次、没有占用登记，不计入存活数量。
 #
 # ── 互斥与工作区 ──────────────────────────────────────────────────────────────────────────────
 #
@@ -55,8 +49,13 @@
 # 本代的 meta 目录，同一 Root 的同代 Job 共用。running、blocked、interrupted 持有，其余释放。
 # 并行开发用各自的 worktree，每个是一个 Root；程序不创建 worktree。
 #
-# Main Run 自己的写入不受占用登记约束：有委派在运行时它不该写，靠运行协议。Task 锁是防止两个 Main Run
-# 同时推进任务的唯一拦截点。
+# 一个 Root 最多一个 active 的写 Job。名额与 Job 的 active / paused / stopped 状态以本代 manifest 为准，
+# 在代锁内检查和更新，Main Run 的进程退出不会释放名额。--bare 与只读 Job 可并存。只读 Job 在整个寿命内与
+# active 写 Job 有过重叠时，持久记录重叠，show 会一直标出，即使写 Job 随后暂停或停止。
+# 带委派权的 Run 在其子 Run 持有占用登记期间只写自己的 Run 目录，靠向下运行协议约束。
+# pause 检查占用登记与工作区是否干净，并保存各仓 HEAD。unpause 检查名额、列出暂停期间 HEAD 变化。
+# 暂停期间 spawn、send 和需要占用登记的恢复被拒绝。Main Run 和已回报且释放占用的 Run 可以保持状态接回。
+# resume 只接回对话，暂停状态保留。用户从其它 pane 暂停或取消暂停时，程序把提示发给仍在运行的 Main Run。
 #
 # 范围写在票据里，实际改动以程序的记录为准：写的 Run 启动和回报时，程序记录 Root 下各仓的 HEAD
 # （Root 所在仓加登记过的 submodule）并对比，得出改了哪些仓、有无未提交改动；Delegated Run 的回报只是
@@ -78,8 +77,8 @@
 #
 # 进程在不在，看程序启动它时记下的进程（pid 加启动时刻），不看 pane：Rex 重启后 pane 还在，里面可能只是
 # shell。running 可以带 attention 标记（停在权限确认框上、因 API 错误停下），它不是状态：标记写在本代 meta 下该 Run 的 attention.json，Run 又动起来或回报之后清掉。
-# 完成以 Delegated Run 主动 `infra agent report` 为准；进程退出而没有回报记为 exited，不算完成。
-# 记录是唯一真相，通知只是提示：Main Run 每次启动、恢复、收到通知之后先 show 对账。
+# 完成以 Delegated Run 主动 `infra agent report` 为准；进程退出而没有回报记为 exited。
+# 记录是唯一真相，通知只是提示：Main Run 每次启动、恢复、收到通知之后先用 show 核对。
 # wait 默认放后台，靠 harness 的后台命令完成通知回收；harness 不支持时前台阻塞。wait 用轮询。
 #
 # done、failed、blocked、interrupted 接受 send；running、exited、closed 不接受，pane 里的进程已经不在时
@@ -89,11 +88,10 @@
 #
 # ── 记录 ──────────────────────────────────────────────────────────────────────────────────────
 #
-# 项目规范放在项目仓内，由 harness 自动加载；个人的开发方法（Role、Playbook、运行协议）在 Infra，启动时
+# 项目规范放在项目仓内，由 harness 自动加载；个人的开发方法（Role、运行协议）在 Infra，启动时
 # 注入，只能对项目规范加严或补充。
 #
-# 带 Role 的 run 在 git 仓里取 git rev-parse --show-toplevel 为 Root，保留启动目录作为 Main Run 的
-# Workdir、激活目录和恢复目录。submodule 取自己的检出顶层；git 公共目录和 bare 仓顶层拒绝启动，并列出 worktree。
+# 带 Role 的 run 在 git 仓里取 git rev-parse --show-toplevel 为 Root，保留启动目录作为 Main Run 的 Workdir 和激活目录；只读 Role 启动和接回时使用自己的 Run 目录。submodule 取自己的检出顶层；git 公共目录和 bare 仓顶层拒绝启动，并列出 worktree。
 # 在仓外，启动目录本身就是 Root。run 登记 Root、建立本代 meta 和 Job 材料目录（含 runs/r1/），并写入
 # .git/info/exclude。--bare 只登记本机 Job，在别的 Root 内启动时给出提示。
 #
@@ -204,12 +202,12 @@
 #             已有的材料目录。Rex 的恢复命令和受管环境里的编号因此不会指向别的执行：找不到的目标直接失效，
 #             不退回按当前目录或 current 去找。恢复命令仍只带一个目标参数，Rex 的信任规则不用改。
 #
-# Job 归属于启动它的主机。list 标出归属；show 只读查看；wait、resume、spawn、send、stop、close、attach
+# Job 归属于启动它的主机。list 标出归属；show 只读查看；wait、resume、pause、unpause、spawn、send、stop、close、attach
 # 在别的主机上拒绝。归属校验先于 pid 和 pane 的存活探测。
 #
 # Job 存活期间为它用到的 store 产物持有 GC root，stop 时删除：root 的是 harness 表，Role 的设置、提示词、
 # 插件和 hook 程序都在它的闭包里；每次启动或接回 Run 时把当时的那张表加进去。启动和 resume 一律用当前
-# generation 重新渲染 Role 和插件（harness 表不随环境传给 Run）；Job 登记里的旧路径只供排查。已经在
+# generation 重新渲染 Role（harness 表不随环境传给 Run）；Job 登记里的旧路径只供排查。已经在
 # 运行的 Run 继续用启动时的版本。
 # 凭据只保存引用，不写进 store、记录或日志。
 #
@@ -240,7 +238,7 @@
 # report 在该目录发布结构化回报，正文用于保留证据；控制端按代和轮次对账。
 #
 # 只读用系统级限制实现，不靠模型自觉。规则与 harness 无关，各 harness 在自己的 .nix 里给出做法和实测：
-#   - 只读的 Run 以它的 Run 目录为启动目录，harness 的沙箱只放开这一个目录；Workdir 作为初始输入告诉它。
+#   - 只读的 Run 以它的 Run 目录为启动目录，harness 的沙箱只放开这一个目录。子 Run 的 Workdir 在初始输入里，Main Run 用 show r1 查看。
 #   - harness 自带的写文件工具一并去掉或限制到 Run 目录（沙箱通常只管 shell 及其子进程）。
 #   - 程序不依赖任何 harness 自己的临时目录或状态目录：Run 需要落盘的东西都写在 Run 目录。
 #     harness 的沙箱若额外放开了别的目录（如它自己的临时目录），Root 不能建在那里面。
@@ -249,7 +247,8 @@
 #           动作靠放行规则在沙箱之外运行。
 # report 的正文从标准输入读取，由程序写成证据文件。
 # 只读 Run 在沙箱内发布；wait、spawn 等控制动作在沙箱之外更新本代 meta 和占用登记。
-# show 只读合并已发布的回报。
+# show 纯查看。当前占用、审阅是否过期、尚未落盘的退出和回报均现场计算；别的主机或容器不探测本机进程。
+# resume 和其它控制动作自己落盘对账。
 #
 # 代价：只读的 Run 跑不了会往项目目录写产物的测试。这类测试交给 implementer 跑，结果写进它的回报，
 # reviewer 读回报里的证据；不为只读的 Run 放开构建目录——放开之后「只读」就不再能一句话说清。
@@ -297,9 +296,9 @@
 # accounts  列出 harness 和具名账号，以及各账号在本机是否可用。谁都可以调用。
 # login     只能由用户执行：在账号目录里运行 harness 的登录命令，只对「登录」形态的账号有意义。
 # stop      有 running / blocked / interrupted 的 Delegated Run 时默认拒绝并列出，--force 才终止（记为
-#           exited）；然后关 pane、释放占用登记和 Task 锁。记录保留，Main Run 的对话不被杀掉。
-# finish    --abandon 表示放弃；还有持有占用登记的 Delegated Run 时拒绝。
-# unlock    用户可在任意主机预览并确认清除当前代的占用登记和 Task 锁；Job 本身的状态保留。
+#           exited）；然后关子 Run 的 pane、释放占用登记和写 Job 名额。Main Run 的对话和记录保留。
+# pause / unpause  用户或同 Job 的 Main Run 变更 Job 状态，见「互斥与工作区」。
+# unlock    用户可在任意主机预览并确认清除当前代的占用登记；Job 本身的状态保留。
 # reset     用户确认后替换整代 current；旧材料可由 run --continue-from <旧 Job> 接续，见「换代」。
 # report    Run 不处于 running 时拒绝。写的 Run 回报时程序记录各仓 HEAD 的变化和未提交的修改。
 # send      正文经 Rex 作为一次输入提交给对方的 pane。Main Run 和用户都可以调用。
@@ -370,7 +369,7 @@
 #     上一批测试会话已收尾；下一批真实模型验收先列项目和会话数，等用户同意。switch 由用户执行。
 #     分支只在本地提交。stash 中 12-03 的 hwstat 半成品与受管 Run 无关，继续原样保留。
 #
-#   6 协议与 Role  未开始。规则见下面的「修订」。Main Run 以 runs/r1/ 为 Run 目录；运行协议拆成两半并各自送达，
+#   6 协议与 Role  已实现。规则见正文，验收场景见下。Main Run 以 runs/r1/ 为 Run 目录；运行协议拆成两半并各自送达，
 #                向下的一半写成与 harness 无关、各 harness 各补一段；三个 Role 的说明只留职责；新增 feature；
 #                去掉 Playbook（playbook/、两个 harness 的 Playbook 插件、harness 表的 plugin 字段、
 #                launch.command 里加插件的一段；Codex 的 managed-run hook 插件保留）和 Task（begin、finish、
@@ -424,7 +423,7 @@
 #   收尾         各机器都 switch 过之后删掉下面的一次性搬迁 agentStateMove；容器的 container.sh 若肯多透传
 #                INFRA_AGENT_JOB / RUN / ROOT，cc-claude 的启动器就不必照抄它的命令
 #
-# ── 修订（2026-12-15 定，同日按四轮外部审阅调整；尚未实现；取舍见 ADR 0003 里标「修订」的条目）────────
+# ── 修订（2026-12-15 定，同日按四轮外部审阅调整；第 7 至 8 片尚未实现；取舍见 ADR 0003 里标「修订」的条目）────────
 #
 # 委派权只由 Role 的 delegates 决定，命令行不能调整。--bare 不带 Role、没有委派权、不注入任何文字。
 # 流程由 Role 组织：流程 Role 就是一个有委派权、说明里写了步骤的 Role，程序不区分它和别的 Role，术语表里
@@ -725,7 +724,7 @@
     maxDelegations = lib.mkOption {
       type = lib.types.ints.positive;
       default = 30;
-      description = "护栏：一个 Task 的累计委派次数。";
+      description = "护栏：一个 Job 的累计委派次数。";
     };
   };
 
@@ -861,7 +860,24 @@
       config = lib.mkMerge [
         {
           aor.control.automation.program = lib.getExe program;
-          aor.agent.playbooks = ./playbook;
+          aor.agent.delegationProtocol = ''
+
+            用 `infra agent` 委派，动作参数见 `infra agent --help`。
+            - 用 `infra agent spawn --role <Role> "<票据>"`。票据要自足，写明范围、交付物、项目路径与证据；
+              对方没有这段对话的上下文。委派写之前先提交或 stash 已跟踪文件的改动。
+            - 订阅账号和 harness 由用户决定。用户点名才加 --account 或 --harness，用 `infra agent accounts` 查可用性。
+            - 用 `infra agent wait <Run 编号>` 等待回报，再用 `infra agent show <Run 编号>` 核对状态和证据。
+              记录是唯一真相：写了哪些仓及是否有未提交修改，以记录为准。过期的审阅需要重新核对。
+            - 子 Run 还持有占用登记时（running、blocked、interrupted），自己不改项目文件。仍可写自己的 Run 目录。
+              恢复、收到 send 或 unpause 后先用 `infra agent show` 核对自己的子 Run，逐个处理 interrupted 再继续。
+              interrupted 表示对话已接回，核对进度后用 send 让它继续，或用 close 回收。
+            - `infra agent send <Run 编号> "<指令>"` 用于同一票据的返工或回答 blocked。新票据、exited 或上下文
+              不可靠时开新的 Run。用完执行 `infra agent close <Run 编号>`。
+            - 护栏触发时先向用户说明并取得同意。同意后带 --over-limit 重试。
+            - wait 提示另一个 Run 需要用户处理时，指出它的 pane，由用户用 `infra agent attach <Run 编号>` 过去处理。
+              权限确认只能由用户回答。用户处理后再次 wait；操作被自动审查拒绝而无法继续时，向用户说明。
+            - 暂停后先执行 unpause，再继续改项目文件。核对暂停期间 HEAD 的变化，任务进度和证据写在自己的 Run 目录。
+          '';
           aor.agent.attention = lib.getExe attention;
           aor.agent.sessionReport = lib.getExe sessionReport;
 

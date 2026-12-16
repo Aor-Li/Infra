@@ -162,7 +162,7 @@ trait/
 │   ├── account/                订阅账号的保存与切换
 │   ├── role/                   与 harness 无关的职责定义，一个 Role 一个叶子
 │   ├── skill/                  skill 来源的统一管理，一个来源一个叶子
-│   └── automation/             受管 Run：agentctl 程序、Playbook 与运行协议
+│   └── automation/             受管 Run：agentctl 程序与运行协议
 │
 ├── app/                    问：这是哪一类日常应用？
 │   ├── browser/
@@ -408,10 +408,10 @@ Env 完全在 den 内。术语与判据写在 `trait/env/env.nix` 开头，新�
 `trait/env/project/project.nix`，取舍见 `docs/adr/0001`（锁定与工具链）和 `docs/adr/0002`（为什么留在 den 内）。
 新增、修改或绑定 Env 之前先读这几处。
 
-实现 Role、Playbook、受管 Run 或 `infra agent` 时，先读 `docs/adr/0003-managed-agent-execution.md`。
+实现 Role、受管 Run 或 `infra agent` 时，先读 `docs/adr/0003-managed-agent-execution.md`。
 该 ADR 只记录取舍；术语、规则与验收条件写在 `trait/ai/automation/automation.nix` 的开头注释。
 Role 经启动参数叠加到原生 harness，`infra agent run` 启动 Main Run（默认 Role 是 orchestrator），
-由它用 `infra agent spawn` 委派其它 Role。
+由有委派权的 Main Run 用 `infra agent spawn` 委派其它 Role；流程也由 Role 定义。
 
 ```
 meta/env-class/            注册 devenv class，把 Project 解析成 flake 输出 devenvModules.<name>

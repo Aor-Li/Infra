@@ -9,7 +9,6 @@ from .support import Case, HERE, PKG_PARENT
 class Protocol(Case):
     def sample(self):
         self.start_job()
-        self.ok("begin", "feature", run="r1")
         self.ok("spawn", "--role", "implementer", "实现", run="r1")
         self.ok("report", "blocked", run="r2", stdin="等待答复")
         self.ok("wait", "r2", run="r1")
@@ -35,7 +34,7 @@ class Protocol(Case):
             return value
         return {name: canonical(json.loads(path.read_text())) for name, path in {
             "manifest": job / "manifest.json", "run": job / "runs/r2/run.json", "report": published,
-            "task": job.parent.parent / "task.json", "current": self.root / ".infra-agent/current",
+            "current": self.root / ".infra-agent/current",
         }.items()}
 
     def test_protocol_sample_and_blocked_send_done(self):

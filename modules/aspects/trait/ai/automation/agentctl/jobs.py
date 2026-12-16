@@ -7,7 +7,8 @@ import sys
 import time
 from pathlib import Path
 
-from . import generation, store
+from . import generation, records, store
+from .context import Refused
 
 
 def path(ctx, job):
@@ -48,7 +49,7 @@ def new_id(ctx, root, reserve_materials=False):
         return job
 
 
-def create(ctx, *, root, harness, role, delegates, session, account=None, token=None):
+def create(ctx, *, root, harness, role, delegates, session, account=None, token=None, workdir=None):
     record = {
         "job": new_id(ctx, root, reserve_materials=token is not None),
         "generation": token, "bare": role is None,
@@ -60,10 +61,12 @@ def create(ctx, *, root, harness, role, delegates, session, account=None, token=
         "role": role,
         "delegates": delegates,
         "session": session,
-        "status": "active",
         "devenv": "未记录",  # 启动 Main Run 时由 exec_main 填上
         "created": time.time(),
     }
+    if token is None:
+        record["status"] = "active"
+    record["workdir"] = str(workdir or root)
     path(ctx, record["job"]).parent.mkdir(parents=True, exist_ok=True)
     if token:
         locations = ctx.state / "locations"
@@ -93,10 +96,9 @@ def from_root(root, job):
     current = generation.current(root)
     if not current or current["protocol"] != generation.PROTOCOL:
         return None
-    m = store.read(generation.meta({"root": root, **current}) / "jobs" / job / "manifest.json")
-    if m is None:
-        return None
-    return {**m, "delegates": [], "status": m.get("status", "remote")}
+    m = records.manifest({"root": root, "job": job, **current})
+    if m:
+        return {**m, "delegates": []}
 
 
 def gcroots(ctx, job):
@@ -156,8 +158,15 @@ def process_alive(proc):
 
 
 def mark_main(ctx, record):
-    record["main"] = this_process(ctx)
-    save(ctx, record)
+    with store.locked(path(ctx, record["job"]).parent):
+        latest = load(ctx, record["job"])
+        if not latest or latest.get("status") == "stopped":
+            raise Refused(f"Job {record['job']} 已停止或本机登记已清除。")
+        if main_alive(latest):
+            raise Refused(f"Job {record['job']} 的 Main Run 还在运行，不能启动第二份。")
+        record["main"] = this_process(ctx)
+        record["session"] = latest["session"]
+        save(ctx, record)
 
 
 def main_alive(record):

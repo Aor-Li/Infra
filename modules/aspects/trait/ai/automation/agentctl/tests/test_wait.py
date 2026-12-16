@@ -8,7 +8,6 @@ class Wait(Case):
     def setUp(self):
         super().setUp()
         self.start_job()
-        self.ok("begin", "feature", run="r1")
         self.ok("spawn", "--role", "reviewer", "a", run="r1")
         self.ok("spawn", "--role", "reviewer", "b", run="r1")
 

@@ -14,7 +14,6 @@ class Interrupted(Case):
         super().setUp()
         self.commit("a.txt", "one\n")
         self.start_job()
-        self.ok("begin", "feature", run="r1")
         self.ok("spawn", "--role", "reviewer", "审阅", run="r1")
 
     def status(self, run="r2"):

@@ -6,7 +6,6 @@
 # 启动说明（aor.agent.launch.<harness>）：harness 把每个 Role 渲染成的启动方式，是它对受管 Run 的全部
 # 承诺。trait/ai/automation 把各 harness 的启动说明汇总成一张表，agentctl 只查表，不认识任何 harness。
 #   session.new / session.resume  新建与恢复会话的参数，{session} 是程序预定的会话编号
-#   plugin                        叠加 Playbook 插件的参数，只加给有委派权的 Role；跟在会话参数之后
 #   bare.argv                     不带 Role 的启动命令
 #   roles.<Role>.argv             带 Role 的启动命令，{prompt} 是初始输入的位置
 #   roles.<Role>.cwd              workdir：在 Workdir 启动；run_dir：在 Run 目录启动（只读 Role）
@@ -53,10 +52,10 @@
         description = "harness 的 hook 用它回报受管 Run 的会话编号；约定见 trait/ai/harness/harness.nix。";
         type = lib.types.nullOr lib.types.str;
       };
-      options.aor.agent.playbooks = lib.mkOption {
-        default = null;
-        description = "Playbook 的 skill 目录（每个子目录一个 skill）。由 harness 打成自己格式的插件。";
-        type = lib.types.nullOr lib.types.path;
+      options.aor.agent.delegationProtocol = lib.mkOption {
+        default = "";
+        description = "有委派权的 Role 共用的向下运行协议，由 ai.automation 提供。";
+        type = lib.types.lines;
       };
     };
 

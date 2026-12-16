@@ -20,10 +20,26 @@ class Control(Case):
         calls = self.rex_calls()
         remote = self.json("show", self.job, host="hostB")
         self.assertEqual(remote["runs"][0]["status"], "running")
+        self.assertEqual(remote["runs"][0]["liveness"], "存活未核实")
         self.assertIn("hostA", self.refused("wait", "r2", run="r1", host="hostB"))
         self.assertEqual(self.rex_calls(), calls)
         self.assertEqual(self.json("show", self.job)["runs"][0]["status"], "exited")
         self.assertEqual(self.snapshot(), before)
+
+    def test_show_publishes_nothing_and_concurrent_controls_journal_the_report_once(self):
+        self.ok("report", "done", run="r2", stdin="审阅完成")
+        before = self.snapshot()
+        for _ in range(2):
+            shown = self.json("show", "r2", run="r2")
+            self.assertEqual(shown["status"], "done")
+            self.assertEqual(len(shown["reports"]), 1)
+        self.assertEqual(self.snapshot(), before)
+        waiters = [self.start("wait", "r2", run="r1") for _ in range(2)]
+        for p in waiters:
+            stdout, stderr = p.communicate(timeout=15)
+            self.assertEqual(p.returncode, 0, stdout + stderr)
+        lines = (self.job_meta() / "journal.jsonl").read_text().splitlines()
+        self.assertEqual(sum(json.loads(line)["event"] == "run-reported" for line in lines), 1)
 
     def test_incompatible_actions_refuse_and_hooks_are_silent(self):
         record = json.loads(self.current.read_text())
@@ -33,7 +49,7 @@ class Control(Case):
         for args, who in [
             (["run"], {}), (["resume", self.job], {}), (["stop", self.job], {}),
             (["spawn", "--role", "reviewer", "审阅"], {"run": "r1"}),
-            (["begin", "feature"], {"run": "r1"}), (["finish"], {"run": "r1"}),
+            (["pause"], {"run": "r1"}), (["unpause"], {"run": "r1"}),
             (["wait", "r2"], {"run": "r1"}), (["send", "r2", "继续"], {"run": "r1"}),
             (["close", "r2", "--force"], {"run": "r1"})]:
             with self.subTest(args=args):

@@ -1,0 +1,123 @@
+{
+  "current": {
+    "created": 1700000000.0,
+    "generation": "<token>",
+    "host": "hostA",
+    "protocol": 2
+  },
+  "manifest": {
+    "access": "write",
+    "created": 1700000000.0,
+    "delegations": 1,
+    "generation": "<token>",
+    "harness": "fake",
+    "host": "hostA",
+    "job": "j000000000000000000000001",
+    "journaled_reports": {
+      "r2": 2
+    },
+    "next_run": 3,
+    "role": "orchestrator",
+    "root": "/sample/project",
+    "session": "<session>",
+    "status": "active",
+    "workdir": "/sample/project"
+  },
+  "report": {
+    "changes": {
+      "repos": [],
+      "uncommitted": []
+    },
+    "evidence": "/sample/project/.infra-agent/jobs/j000000000000000000000001/runs/r2/report-1-<token>.md",
+    "generation": "<token>",
+    "id": "<token>",
+    "job": "j000000000000000000000001",
+    "round": 1,
+    "run": "r2",
+    "snapshot": {
+      "dirty": {},
+      "heads": {
+        "/sample/project": null
+      },
+      "untracked": {}
+    },
+    "time": 1700000000.0,
+    "verdict": "done"
+  },
+  "run": {
+    "access": "write",
+    "account": null,
+    "block": "block:b1",
+    "devenv": "未激活：本机没有 Env",
+    "harness": "fake",
+    "job": "j000000000000000000000001",
+    "launched": false,
+    "prompt": "你是 Job j000000000000000000000001 的 Delegated Run r2，Role 是 implementer。\nRoot：/sample/project\nWorkdir：/sample/project\n本 Run 的目录：/sample/project/.infra-agent/jobs/j000000000000000000000001/runs/r2\n\n做完后执行 `infra agent report <done|failed|blocked>`，正文从标准输入给出，先写结论，再列证据。\ndone 表示票据完成，failed 表示没能完成，blocked 表示需要委派者答复。范围不清、需要对方决定，\n或操作被拒绝而无法继续时，按 blocked 回报并写明缘由；不要换写法绕过。\n回报后留在原地；收到新指令或答复，做完后再次 report。\n\n票据：\n实现",
+    "publication": "<token>",
+    "reports": [
+      {
+        "changes": {
+          "repos": [],
+          "uncommitted": []
+        },
+        "evidence": "/sample/project/.infra-agent/jobs/j000000000000000000000001/runs/r2/report-1-<token>.md",
+        "generation": "<token>",
+        "id": "<token>",
+        "job": "j000000000000000000000001",
+        "round": 1,
+        "run": "r2",
+        "snapshot": {
+          "dirty": {},
+          "heads": {
+            "/sample/project": null
+          },
+          "untracked": {}
+        },
+        "time": 1700000000.0,
+        "verdict": "blocked"
+      },
+      {
+        "changes": {
+          "repos": [],
+          "uncommitted": []
+        },
+        "evidence": "/sample/project/.infra-agent/jobs/j000000000000000000000001/runs/r2/report-1-<token>.md",
+        "generation": "<token>",
+        "id": "<token>",
+        "job": "j000000000000000000000001",
+        "round": 1,
+        "run": "r2",
+        "snapshot": {
+          "dirty": {},
+          "heads": {
+            "/sample/project": null
+          },
+          "untracked": {}
+        },
+        "time": 1700000000.0,
+        "verdict": "done"
+      }
+    ],
+    "role": "implementer",
+    "round": 1,
+    "rounds": [
+      {
+        "dirty": {},
+        "heads": {
+          "/sample/project": null
+        },
+        "round": 1,
+        "started": 1700000000.0,
+        "ticket": "实现",
+        "untracked": {}
+      }
+    ],
+    "run": "r2",
+    "session": "<session>",
+    "started": 1700000000.0,
+    "status": "done",
+    "ticket": "实现",
+    "window": "window:w1",
+    "workdir": "/sample/project"
+  }
+}
