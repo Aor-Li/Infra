@@ -1,0 +1,114 @@
+{
+  "current": {
+    "created": "float",
+    "generation": "str",
+    "host": "str",
+    "protocol": "int"
+  },
+  "manifest": {
+    "generation": "str",
+    "harness": "str",
+    "host": "str",
+    "job": "str",
+    "journaled_reports": {
+      "r2": "int"
+    },
+    "next_run": "int",
+    "role": "str",
+    "root": "str",
+    "session": "str",
+    "tasks": [
+      {
+        "delegations": "int",
+        "host": "str",
+        "job": "str",
+        "playbook": "str",
+        "started": "float",
+        "status": "str"
+      }
+    ]
+  },
+  "report": {
+    "changes": {
+      "repos": [],
+      "uncommitted": []
+    },
+    "evidence": "str",
+    "generation": "str",
+    "id": "str",
+    "job": "str",
+    "round": "int",
+    "run": "str",
+    "time": "float",
+    "verdict": "str"
+  },
+  "run": {
+    "access": "str",
+    "account": "NoneType",
+    "block": "str",
+    "devenv": "str",
+    "harness": "str",
+    "job": "str",
+    "launched": "bool",
+    "prompt": "str",
+    "publication": "str",
+    "reports": [
+      {
+        "changes": {
+          "repos": [],
+          "uncommitted": []
+        },
+        "evidence": "str",
+        "generation": "str",
+        "id": "str",
+        "job": "str",
+        "round": "int",
+        "run": "str",
+        "time": "float",
+        "verdict": "str"
+      },
+      {
+        "changes": {
+          "repos": [],
+          "uncommitted": []
+        },
+        "evidence": "str",
+        "generation": "str",
+        "id": "str",
+        "job": "str",
+        "round": "int",
+        "run": "str",
+        "time": "float",
+        "verdict": "str"
+      }
+    ],
+    "role": "str",
+    "round": "int",
+    "rounds": [
+      {
+        "dirty": {},
+        "heads": {
+          "<Root>": "NoneType"
+        },
+        "round": "int",
+        "started": "float",
+        "ticket": "str",
+        "untracked": {}
+      }
+    ],
+    "run": "str",
+    "session": "str",
+    "started": "float",
+    "status": "str",
+    "ticket": "str",
+    "window": "str",
+    "workdir": "str"
+  },
+  "task": {
+    "host": "str",
+    "job": "str",
+    "playbook": "str",
+    "started": "float",
+    "status": "str"
+  }
+}
