@@ -1,4 +1,23 @@
-"""infra agent 的各个动作。每次调用是一个短命进程。"""
+"""infra agent 的各个动作。每次调用是一个短命进程。
+
+各动作的规则
+
+resume    只能由用户（或 Rex）执行；进程还活着时拒绝，不启动第二份。接回 Delegated Run 要在 Rex 的 pane 里。
+attach    把焦点切到 Run 的 pane：Job 编号是 Main Run，`<run>` 是 Delegated Run。
+run       默认以 orchestrator 启动；--role 指定其它 Role；--bare 不带 Role、不注入任何自动化指令；
+          --harness、--account 见 ../automation.nix 的「harness 与账号」。
+spawn     --harness、--account 同上。Rex 没能开出标签页时，这个 Run 记为 exited 并释放占用登记。
+accounts  列出 harness 和具名账号，以及各账号在本机是否可用。谁都可以调用。
+login     只能由用户执行：在账号目录里运行 harness 的登录命令，只对「登录」形态的账号有意义。
+stop      有 running / blocked / interrupted 的 Delegated Run 时默认拒绝并列出，--force 才终止（记为
+          exited）；然后关子 Run 的 pane、释放占用登记和写 Job 名额。Main Run 的对话和记录保留。
+pause / unpause  用户或同 Job 的 Main Run 变更 Job 状态，见 records.py。
+unlock    用户可在任意主机预览并确认清除当前代的占用登记；Job 本身的状态保留。
+reset     用户确认后替换整代 current；旧材料可由 run --continue-from <旧 Job> 接续，见 generation.py。
+report    Run 不处于 running 时拒绝。写的 Run 回报时程序记录各仓 HEAD 的变化和未提交的修改。
+send      正文经 Rex 作为一次输入提交给对方的 pane。Main Run 和用户都可以调用。
+close     对 running 的 Run 需要 --force。
+"""
 import argparse
 from contextlib import nullcontext
 import json

@@ -1,6 +1,12 @@
 """三个计数护栏。触发时拒绝，要求先取得用户同意；带 --over-limit 的重试放行并记入 journal。
 
 程序无法验证同意，这是防止失控的委派，不是安全边界。上限来自 harness 表的 limits，缺省见 DEFAULT。
+
+  护栏      同时存活 6、累计委派 30 按整个 Job 算，覆盖整棵树；一个 Run 的轮次 5。这三个可以越过：
+            中间层触发时按 blocked 向上回报，逐层传到 Main Run 由它问用户；同意后用 send 把答复逐层传回
+            去，由原来那个 Run 带 --over-limit 重试。同意经过几层转述，程序仍然无法验证。
+            深度护栏默认 3（Main Run 的子 Run 是第 1 层），是硬上限，不接受 --over-limit：Role 之间
+            谁能委派谁可以成环，不在求值期禁止，碰到深度上限就说明在绕圈。要更深的链改 settings。
 """
 from .context import Refused
 

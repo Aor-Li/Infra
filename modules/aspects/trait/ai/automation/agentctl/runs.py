@@ -1,4 +1,62 @@
-"""Delegated Run 的状态与占用登记在本代 meta；回报从 Run 的材料目录原子发布。"""
+"""Delegated Run 的状态与占用登记在本代 meta；回报从 Run 的材料目录原子发布。
+
+委派是一棵树，根是 Main Run：
+  互斥      只在同一个父 Run 的子 Run 之间：要么若干读的，要么只有一个写的。一支是否占用看整棵子树：
+            一个 Run 自己或它的任何后代持有占用登记，这一支就算占用——父 Run 退出之后，它还活着的孩子
+            仍然挡住冲突的兄弟。父 Run 自己的写入不走登记，只靠向下协议。
+            一个 Run 的回报对它整棵子树负责：记录的 HEAD 变化包含子树里所有提交，要看哪一层改了什么得
+            逐层 show。Main Run 自己的提交不经过登记，从 HEAD 对比里分不出来。
+  激活      只有 running 的父 Run 能 spawn 或 send（Main Run 则要求 Job 是 active），在 Root 的锁内复核。
+            回报过的、blocked、interrupted、exited 的都拒绝：要它继续，由它的上级 send。
+            所有会取得占用登记的入口都做这个复核，连同 Job 的状态一起：第一次进入 pane、接回 exited 的
+            Run、新一轮的 send、延迟完成的 spawn。
+            委派权记在 Run 自己的记录里，和它的提示词在同一时刻取值。
+  指令      send、close、wait 的对象只能是自己直接委派出来的 Run。用户可以 attach 到任何一层的 pane、
+            stop --force 终止整个 Job；用户对深层 Run 的 send 同样受「激活」约束。
+            list 列 Job；show 谁都能看整棵树，不带参数时是调用者所在的 Job。
+  show      只读记录：不对账、不写任何文件、不开写锁，所以只读的 Run 和别的主机都能用。有效的占用登记、
+            审阅是否过期都现场算出。能可靠看到归属主机进程时，进程已经不在而尚未对账的 Run 显示为
+            「进程已不在，尚未对账」；别的主机和容器里显示记录里的状态并注明「存活未核实」。
+            落盘的对账留给归属主机上的控制动作（spawn、send、wait、close、stop、pause、unpause、resume），
+            这些动作都检查归属主机；journal 里的事件因此可能晚到下一个控制动作。resume 自己对账，不依赖
+            先执行 show。
+  回报      下面还有 Run 持有占用登记时，report done / failed 被拒绝，blocked 允许。带委派权的 Run 回报时
+            在 Root 的锁内做这个检查并改状态，和「激活」互斥；没有委派权的 Run（只读的 Role、implementer）
+            没有孩子，回报不拿锁、只写自己的 Run 目录——按 Run 记录里的委派权判断，不按读写权限。
+  回收      close 一个下面还有活着的子 Run 的 Run：拒绝并列出，--force 才连同子树关掉。强制关闭先在锁内
+            封住这一支（正在开标签页、接回、投递的都算），再从叶子往上关，核实 Rex 的结果之后才释放占用
+            登记；某一个关不掉时保留它和祖先的登记，可以重试。pane 确实已经不存在的按已经关掉处理。
+            登记了但没有窗口编号的不能这样算：可能是没开出来，也可能是请求还在途、或窗口已建而编号没落盘。
+            等到结果，或者留给可重试的清理，拿到晚到的窗口编号后由它关掉。封锁记在 meta 里：叶子的回报
+            只发布到它的 Run 目录，消费时在锁内看到封锁就不认，晚到的回报不能让终态复活。
+  attention 状态变化：每一层的 wait 都只对调用者指定的、自己直接委派的 Run 返回。attention：只有 Main Run
+            的 wait 扫整个 Job 的所有 Run（不管参数列的是谁），以 attention 返回并指出实际的 Run 和 pane；
+            中间层的 wait 不看标记。「提示过哪一次」原子地记在 Main Run 的 Run 目录，按 Run 和标记出现的
+            时刻去重，同一个 Main Run 的两个 wait 也只报一次；同一次停顿里 hook 重复触发时保留原来的时刻。
+            wait 不写子 Run 的 attention.json：它由那个 Run 的 hook 写，程序只在 Run 的状态变化时清掉。
+            show 始终显示当前的标记。只保证 Main Run 正在 wait 时送达。
+  环境      Role 能委派不等于这次启动的环境能委派。账号和 harness 各有一个字段声明「它的 Delegated Run
+            能不能委派」；spawn 一个带委派权的 Role 到声明为否的环境时拒绝并说明。cc-claude 为否（容器里
+            看不到宿主机的进程，一对账就会把还在跑的孩子记成 exited）；Codex 已通过中间层验收，可以承载有委派权的 Role。当 Main Run 不受这个字段影响。
+  恢复      自上而下逐层唤醒：Main Run 对账后 send 让中间层继续，中间层按向下协议对账自己的子 Run，再重新
+            wait。「继续还是关掉」仍由直接上级决定，程序不自动让被打断的 Run 继续。
+            pane 回来的次序不定。仍持有原占用的 Run 照常接回；已经记为 exited、要重新取得占用的，父 Run
+            还不是 running 时被拒绝（「激活」），而 Rex 对一条恢复记录只试一次：父层恢复并获准继续之后
+            手动 resume 它，或者 close 后重新委派。不为了让它自动回来而放松父状态的检查。
+            中间层 exited 而子树还在：孤儿不由上一层接管，上级对它 close --force 连同子树清理，按需要重新
+            委派；已经提交的成果留在仓里，从 HEAD 对比里看得到。
+  布局      每个 Run 一个标签页，名字是「Role·票据或简短说明」，不加层级前缀。分屏推迟，见 ../automation.nix 的「之后与待办」。
+
+  结构化回报 report 先写回报正文，再原子地发布一个本代专用的回报文件：代号、Job、Run、轮次、唯一的回报编号、
+            verdict、证据的引用；写 Run 的 HEAD 和未提交修改在这一刻采集，一并写进去（推迟到对账时采，
+            会把期间别人的改动算进来）。它放在 Run 的可写目录（只读 Run 的沙箱只放开这一处），逻辑上是
+            meta：控制端只消费本代、当轮、没有消费过的回报，上一代留下的一律忽略。wait 先认已发布的回报，
+            再把进程消失的判为 exited；show 只读地把已发布、尚未对账的回报合并显示。带委派权的 Run 的
+            回报检查见上面的「回报」。
+            每次进入可回报的 running 只接受一次发布：对账之前的第二次 report 也被拒绝；blocked 收到 send 的
+            答复之后，即使仍在同一轮，也重新开放一次。wait、show、send、close、占用的判定和 resume 都用这
+            一套裁决。
+"""
 import time
 import uuid
 from pathlib import Path
