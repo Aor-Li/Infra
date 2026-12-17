@@ -6,6 +6,9 @@
     # 少了这行，开了 sshd 的 host 会失去全部授权公钥。
     includes = [ den.batteries.user-aspects ];
 
+    # TODO: 工作 / 个人隔离尚未落地。判据：泄漏有真实后果 → 新增 user；整台机器归公司 → 在这里加
+    # `ownership`，由它 mkDefault 推导具体开关（如 `useProxy`）；只是某些项目属于公司 → 目录级隔离
+    # （git `includeIf` + direnv）。
     options = {
       virt = lib.mkOption {
         type = lib.types.enum [
