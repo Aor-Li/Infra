@@ -1,6 +1,6 @@
 # 关掉它你会失去：受管 Run——`infra agent` 背后的程序 agentctl 与运行协议。
 #
-# 状态：第 1 至 5b 片已验收，第 6 片已实现。第 7 至 8 片的设计见文末「修订」。
+# 状态：第 1 至 8 片已实现，Claude 和 Codex 均已通过真实三层委派验收。
 # 取舍见 docs/adr/0003-managed-agent-execution.md，分层验收结果见分片表。
 #
 # ── 术语 ──────────────────────────────────────────────────────────────────────────────────────
@@ -409,7 +409,7 @@
 #                恢复时要等 Claude 输入界面就绪：一次过早的 send 将消息留在输入框，需要再按一次回车。
 #                对隔离 Rex 注入关窗失败和开窗暂停，对真实回报进程在发布前暂停；重试后仅余主窗口，
 #                无残留占用，迟到的回报未改变 closed 状态。
-#   8 Codex 中间层  验收中。dgx0020：202 项单测通过。Codex 0.174.0 的真实 sandbox 从 src/ 启动，
+#   8 Codex 中间层  已实现，Codex 可承载有委派权的 feature。dgx0020：202 项单测通过。Codex 0.174.0 的真实 sandbox 从 src/ 启动，
 #                仅放行 src/ 与 feature 自己的材料目录：写 Root 失败，叶子持有占用时 done 被拒，
 #                blocked 成功，send 后叶子回报，feature 随后在原沙箱回报 done。
 #                带委派权的回报持本代共享锁，避免与 spawn/send/close 并发；过期占用由控制动作清理。
@@ -418,8 +418,15 @@
 #                首批三个真实 Codex 0.174.0 会话：两层同时前台 wait；重复写委派、越级 send、提前 done
 #                均被拒。叶子提交 45fbf5f，feature 从 src/ 发布 blocked，收到主层 send 后在同一轮发布
 #                done，两个 Run 的回报都包含该提交。feature 回报后再 spawn、用户直接 send 叶子均被拒。
-#                本机已激活的旧 managed-run hook 将叶子会话编号写入旧布局。使用与本代匹配的 hook
-#                补验深层权限框、真实 Rex 重启和逐层唤醒之前，nested_delegation 保持 false。
+#                本机已激活的旧 managed-run hook 将叶子会话编号写入旧布局。
+#                另用私有 store 的 Codex 0.177.3 与配套 hook：三个会话编号都写入本代记录，Rex 选中了
+#                三个受信的恢复命令。r3 的日期查询停在真实权限框，主层 wait r2 返回 r3 和正确的 pane。
+#                用户单次允许 date -u 后重启 Rex：三层的会话编号和 pane 保留，各自 PID 更换，两支占用仍在。
+#                主层 send 唤醒 feature，feature 查看并 send 唤醒叶子；叶子在原对话回复 ready。
+#                另让两个子 Run 退出并对账：叶子提前 resume 被拒；接回 feature 并由主层 send 后，
+#                手动 resume 叶子成功，恢复原会话，状态为 interrupted。再次逐层 send 后，叶子和 feature
+#                均在第 1 轮回报 done。feature 曾为 report 多申请一次提权；取消后在原沙箱发布成功，
+#                Codex 的委派说明现已明确 report 在默认沙箱内执行。
 #   之后         fix、study、watch 这几个流程 Role：内容和方向等用户定；watch 还需要可靠的事件唤醒。
 #                attention 直接通知用户的渠道（桌面通知或 Rex 提示），不依赖 Main Run 正在 wait。
 #                原地换 Role（同一段对话重启后换成流程 Role）：要先实测换掉系统提示之后的行为。
@@ -574,8 +581,7 @@
 #             show 始终显示当前的标记。只保证 Main Run 正在 wait 时送达。
 #   环境      Role 能委派不等于这次启动的环境能委派。账号和 harness 各有一个字段声明「它的 Delegated Run
 #             能不能委派」；spawn 一个带委派权的 Role 到声明为否的环境时拒绝并说明。cc-claude 为否（容器里
-#             看不到宿主机的进程，一对账就会把还在跑的孩子记成 exited）；Codex 先为否，第 8 片实测通过后
-#             改成是。当 Main Run 不受这个字段影响。
+#             看不到宿主机的进程，一对账就会把还在跑的孩子记成 exited）；Codex 已通过中间层验收，可以承载有委派权的 Role。当 Main Run 不受这个字段影响。
 #   恢复      自上而下逐层唤醒：Main Run 对账后 send 让中间层继续，中间层按向下协议对账自己的子 Run，再重新
 #             wait。「继续还是关掉」仍由直接上级决定，程序不自动让被打断的 Run 继续。
 #             pane 回来的次序不定。仍持有原占用的 Run 照常接回；已经记为 exited、要重新取得占用的，父 Run
@@ -676,7 +682,7 @@
 #      祖先的登记保留，重试成功）、pane 已经不存在、登记了但标签页还没开出来。并发执行 spawn 和
 #      close --force：不会留下没有上级的活 Run，也不会留下没人关的标签页——测试要能停在「Rex 已建窗口、
 #      编号还没落盘」和「叶子的回报已准备、还没发布」两处，后一种发布之后终态没有复活。
-#   7. 把 feature 委派到 cc-claude 或 Codex：被拒绝并说明原因。
+#   7. 把 feature 委派到不支持再委派的账号（cc-claude）或 harness：被拒绝并说明原因。
 #
 # 第 8 片的验收场景（Codex 当 feature，即中间层；通过后把 Codex 的「能不能委派」改成是）：第 7 片的 1、2、5，
 # 外加两层都在前台 wait、深层的权限确认、feature 回报 blocked 之后收到 send、Workdir 不是 Root 时带委派权

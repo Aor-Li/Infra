@@ -1,7 +1,7 @@
 # 受管 Run：Role 叠加到原生 harness，由 Main Run 委派
 
-状态：第 1 到第 5b 片已验收，第 6 片已实现。2026-12-15 修订：流程改由 Role 组织，委派不再限于一层，对应第 6 到
-第 8 片。第 7、8 片尚未实现。各片的范围与验收进度见 `trait/ai/automation/automation.nix` 文末的分片表。
+状态：第 1 到第 8 片已实现。2026-12-15 修订的逐层委派已在 Claude 与 Codex 上完成真实会话验收。
+各片范围与验收记录见 `trait/ai/automation/automation.nix` 文末的分片表。
 初稿 2026-12-08，2026-12-10 修订。
 
 保留原生 `claude`、`codex` 入口，另外提供 `infra agent`。`infra agent run` 在当前终端启动一个带 Role 的原生

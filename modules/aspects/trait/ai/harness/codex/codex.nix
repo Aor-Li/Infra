@@ -144,7 +144,7 @@
       # 探测（2026-12-11，`codex sandbox`，workspace-write）：本机状态目录和 Root 的 .git 只读，Rex 的 socket
       # 连不上（operation not permitted），nix 的数据库打不开——spawn / send / close 等都做不成。
       # 命中 allow 规则的命令不问用户、在沙箱之外运行（core/src/exec_policy.rs：每一段命令都命中才绕过）。
-      # 放行的是 Main Run 的动作和谁都能用的查看动作（分组见 trait/cli/agent/agent.nix）：只限用户的动作不放，
+      # 放行的是受管 Run 的控制动作和谁都能用的查看动作（分组见 trait/cli/agent/agent.nix）：只限用户的动作不放，
       # report 也不放——Delegated Run 的回报本来就该在它的沙箱里完成。规则对所有 Codex 会话生效，
       # 不只是受管 Run：调用者是谁由程序自己判断，不是受管 Run 时这些动作会拒绝或只读。
       # 第 3 层验收（2026-12-14）：spawn、wait、show、close 都没有弹批准、没有因为沙箱失败。模型
@@ -156,7 +156,7 @@
         prefix_rule(
             pattern = ["infra", "agent", ["pause", "unpause", "spawn", "wait", "send", "close", "show", "list", "accounts"]],
             decision = "allow",
-            justification = "infra agent actions of a managed Main Run: they write the per-user state directory and talk to the Rex socket",
+            justification = "infra agent actions of managed Runs: they write the per-user state directory and talk to the Rex socket",
         )
       '';
 
@@ -164,9 +164,10 @@
 
         Codex 没有后台命令的完成通知。用前台命令执行 `infra agent wait <Run 编号>`，一直等它返回。
         命令还在运行就继续等它的输出。需要中途向用户交代时加 `--timeout <秒>`，交代后接着 wait。
-        - `infra agent` 的委派动作必须在沙箱之外运行，已有规则放行。每次单独写成一条简单命令：不带管道、
+        - spawn、send、wait、close 在沙箱外执行，已有规则放行。每次单独写成一条简单命令：不带管道、
           重定向、`$( )`、环境变量前缀和通配符，票据放在一对单引号里作为一个参数——否则规则匹配不上，
           命令会在沙箱里失败。
+        - 作为子 Run 向上回报时，在默认沙箱内执行 `infra agent report`，通过标准输入给出正文。
       '';
 
       # Role 的 subagents = false 在 Codex 上只能写进说明，去不掉工具。探测（2026-12-14，Codex 0.174.0，临时的
@@ -294,7 +295,7 @@
           ];
         };
         attention_grace = 8;
-        nested_delegation = false;
+        nested_delegation = true;
         bare.argv = [
           "codex"
           "--no-daemon"

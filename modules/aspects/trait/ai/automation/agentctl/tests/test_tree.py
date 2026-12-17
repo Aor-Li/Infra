@@ -10,7 +10,7 @@ class DelegationTree(PausedProcess):
         fake = catalog["harnesses"]["fake"]
         fake["nested_delegation"] = True
         fake["roles"]["orchestrator"]["delegates"].append("feature")
-        catalog["harnesses"]["codex"] = {**fake, "nested_delegation": False}
+        catalog["harnesses"]["leaf-only"] = {**fake, "nested_delegation": False}
         catalog["accounts"] = {"box": {"harness": "fake", "nested_delegation": False}}
         self.catalog.write_text(json.dumps(catalog))
         self.base = self.commit("file", "initial")
@@ -53,7 +53,7 @@ class DelegationTree(PausedProcess):
         self.assertEqual(self.json("wait", "r2", run="r1")["attention"][0]["run"], "r3")
 
     def test_limits_and_environment(self):
-        for option, name in (("--account", "box"), ("--harness", "codex")):
+        for option, name in (("--account", "box"), ("--harness", "leaf-only")):
             self.assertIn("再委派", self.refused("spawn", "--role", "feature", option, name, "x", run="r1"))
         self.feature()
         catalog = json.loads(self.catalog.read_text())
