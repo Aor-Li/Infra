@@ -71,4 +71,6 @@ def harness_env(ctx, job, run):
     """交给 harness 的环境：带上 Run 的身份；去掉恢复上报的 token 和本次调用用的 harness 表
     （之后的 spawn / resume 一律用当时的 generation）。"""
     env = {k: v for k, v in ctx.environ.items() if k not in (TOKEN, "INFRA_AGENT_CATALOG")}
+    if job.get("generation"):
+        env["INFRA_AGENT_GENERATION"] = job["generation"]
     return {**env, "INFRA_AGENT_JOB": job["job"], "INFRA_AGENT_RUN": run, "INFRA_AGENT_ROOT": job["root"]}

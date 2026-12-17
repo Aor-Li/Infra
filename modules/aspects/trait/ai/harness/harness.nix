@@ -6,13 +6,13 @@
 # 启动说明（aor.agent.launch.<harness>）：harness 把每个 Role 渲染成的启动方式，是它对受管 Run 的全部
 # 承诺。trait/ai/automation 把各 harness 的启动说明汇总成一张表，agentctl 只查表，不认识任何 harness。
 #   session.new / session.resume  新建与恢复会话的参数，{session} 是程序预定的会话编号
-#   plugin                        叠加 Playbook 插件的参数，只加给有委派权的 Role；跟在会话参数之后
 #   bare.argv                     不带 Role 的启动命令
 #   roles.<Role>.argv             带 Role 的启动命令，{prompt} 是初始输入的位置
 #   roles.<Role>.cwd              workdir：在 Workdir 启动；run_dir：在 Run 目录启动（只读 Role）
 #   roles.<Role>.access / delegates  原样来自 Role 的定义
 #   session.reported              true：harness 不能在启动时指定会话编号，new 里没有 {session}；编号由它的
 #                                 hook 在会话建立后回报（见下面的 aor.agent.sessionReport）
+#   nested_delegation             该 harness 的 Delegated Run 能否继续委派，缺省为否。
 #   attention_grace               「停下来等用户」的标记持续多少秒才算数，缺省 0。harness 的 hook 在请求批准的
 #                                 那一刻就触发、随后可能被自动审查放行时用
 #   account                       这个 harness 怎样按进程换账号，账号的定义见 ../account/account.nix：
@@ -35,7 +35,7 @@
     {
       options.aor.agent.stateDir = lib.mkOption {
         default = "${config.home.homeDirectory}/.infra/agent";
-        description = "受管 Run 在本机的用户级目录：Job 登记、账号目录、GC root，以及 harness 的 hook 要用的固定路径。Infra 自己的用户级数据都放在 ~/.infra/<领域>/ 下。";
+        description = "受管 Run 的用户级状态目录，可由多台主机共享。进程登记、账号目录、GC root 与 harness 的 hook 入口按主机存在 host/<主机名>/。Infra 自己的用户级数据都放在 ~/.infra/<领域>/ 下。";
         type = lib.types.str;
       };
       options.aor.agent.launch = lib.mkOption {
@@ -53,10 +53,10 @@
         description = "harness 的 hook 用它回报受管 Run 的会话编号；约定见 trait/ai/harness/harness.nix。";
         type = lib.types.nullOr lib.types.str;
       };
-      options.aor.agent.playbooks = lib.mkOption {
-        default = null;
-        description = "Playbook 的 skill 目录（每个子目录一个 skill）。由 harness 打成自己格式的插件。";
-        type = lib.types.nullOr lib.types.path;
+      options.aor.agent.delegationProtocol = lib.mkOption {
+        default = "";
+        description = "有委派权的 Role 共用的向下运行协议，由 ai.automation 提供。";
+        type = lib.types.lines;
       };
     };
 

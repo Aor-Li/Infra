@@ -33,9 +33,8 @@ class Accounts(Case):
         }
         self.catalog.write_text(json.dumps(catalog))
 
-    def begin(self, *args):
+    def start_main(self, *args):
         self.start_job(*args)
-        self.ok("begin", "feature", run="r1")
 
     def everything_recorded(self):
         files = [p for d in (self.root / ".infra-agent", self.state) for p in d.rglob("*") if p.is_file()]
@@ -44,7 +43,7 @@ class Accounts(Case):
     # ── 密钥文件 ──
 
     def test_a_main_run_gets_the_secret_in_its_environment_and_nowhere_else(self):
-        self.begin("--account", "tok")
+        self.start_main("--account", "tok")
 
         self.assertEqual(self.launches()[-1]["env"]["ACCT_TOKEN"], "s3cret-value")
         shown = self.ok("show", run="r1").stdout
@@ -68,7 +67,7 @@ class Accounts(Case):
         self.assertEqual(self.json("list"), [])
 
     def test_a_delegated_run_does_not_inherit_the_main_runs_account(self):
-        self.begin("--account", "tok")
+        self.start_main("--account", "tok")
         self.ok("spawn", "--role", "reviewer", "审阅", run="r1")
 
         self.assertNotIn("ACCT_TOKEN", self.enter("r2")["env"])
@@ -84,7 +83,7 @@ class Accounts(Case):
     # ── 自带登录状态 ──
 
     def test_an_account_that_was_never_logged_in_is_refused_with_the_login_command(self):
-        self.begin()
+        self.start_main()
 
         err = self.refused("spawn", "--role", "reviewer", "--account", "own", "审阅", run="r1")
 
@@ -92,12 +91,12 @@ class Accounts(Case):
 
     def test_login_runs_in_the_account_directory_and_makes_the_account_usable(self):
         self.ok("login", "own")
-        self.begin()
+        self.start_main()
         self.ok("spawn", "--role", "reviewer", "--account", "own", "审阅", run="r1")
 
         launched = self.enter("r2")
 
-        home = self.state / "accounts" / "own"
+        home = self.state / "host" / "hostA" / "accounts" / "own"
         self.assertEqual(launched["env"]["ACCT_HOME"], str(home))
         self.assertIn("--other", launched["argv"])  # 账号决定 harness
         self.assertEqual((home / "auth.json").read_text(), "logged-in \n")  # 不是默认登录的那一份
@@ -106,9 +105,36 @@ class Accounts(Case):
         self.assertFalse((home / "absent").is_symlink())
         self.assertIn("other 账号 own", self.ok("show", "r2", run="r1").stdout)
 
+    def test_two_hosts_sharing_state_have_separate_logins_and_process_records(self):
+        self.ok("login", "own", "--", "A")
+        self.assertIn("infra agent login own", self.refused("run", "--account", "own", host="hostB"))
+        self.ok("login", "own", "--", "B", host="hostB")
+        for host in ("hostA", "hostB"):
+            local = self.state / "host" / host
+            job = self.start_job("--role", "reviewer", "--account", "own", host=host)
+            self.assertTrue((local / "jobs" / f"{job}.json").is_file())
+            self.assertEqual((local / "accounts/own/auth.json").read_text(), f"logged-in {host[-1]}\n")
+
+    def test_nodes_with_shared_accounts_use_one_login_and_separate_databases(self):
+        shared = self.tmp / "shared" / "accounts"
+        args = {"extra": {"INFRA_AGENT_SHARED_ACCOUNTS": str(shared)}}
+        config = json.loads(self.catalog.read_text())
+        config["accounts"]["own"]["env"]["ACCT_DATABASE"] = "{local_state}"
+        self.catalog.write_text(json.dumps(config))
+        self.ok("login", "own", host="hostA", **args)
+        database_dirs = set()
+        for host in ("hostA", "hostB"):
+            self.start_job("--role", "reviewer", "--account", "own", host=host, state=self.tmp / host, **args)
+            env = self.launches()[-1]["env"]
+            self.assertEqual(env["ACCT_HOME"], str(shared / "own"))
+            self.assertFalse(env["ACCT_DATABASE"].startswith(str(shared)))
+            database_dirs.add(env["ACCT_DATABASE"])
+        self.assertEqual(len(database_dirs), 2)
+        self.assertEqual((shared / "own/auth.json").read_text(), "logged-in \n")
+
     def test_a_resumed_run_keeps_its_account_and_harness(self):
         self.ok("login", "own")
-        self.begin()
+        self.start_main()
         self.ok("spawn", "--role", "reviewer", "--account", "own", "审阅", run="r1")
         self.enter("r2")
 
@@ -116,19 +142,19 @@ class Accounts(Case):
 
         self.assertEqual(again["argv"][0], "--resume")
         self.assertIn("--other", again["argv"])
-        self.assertEqual(again["env"]["ACCT_HOME"], str(self.state / "accounts" / "own"))
+        self.assertEqual(again["env"]["ACCT_HOME"], str(self.state / "host" / "hostA" / "accounts" / "own"))
 
     def test_login_passes_extra_arguments_to_the_login_command(self):
         self.ok("login", "own", "--", "--device-auth")
 
-        self.assertEqual((self.state / "accounts" / "own" / "auth.json").read_text(), "logged-in --device-auth\n")
+        self.assertEqual((self.state / "host" / "hostA" / "accounts" / "own" / "auth.json").read_text(), "logged-in --device-auth\n")
 
     def test_a_managed_run_cannot_log_in(self):
         self.start_job()
         self.assertIn("用户", self.refused("login", "own", run="r1"))
 
     def test_spawn_can_pick_another_harness_without_an_account(self):
-        self.begin()
+        self.start_main()
         self.ok("spawn", "--role", "reviewer", "--harness", "other", "审阅", run="r1")
 
         launched = self.enter("r2")
@@ -139,7 +165,7 @@ class Accounts(Case):
     # ── 启动器 ──
 
     def test_a_launcher_account_replaces_the_executable_and_gets_the_start_directory(self):
-        self.begin()
+        self.start_main()
         self.ok("spawn", "--role", "implementer", "--account", "box", "实现", run="r1")
 
         launched = self.enter("r2")
@@ -150,7 +176,7 @@ class Accounts(Case):
         self.assertIn("未激活", self.json("show", "r2", run="r1")["devenv"])
 
     def test_a_launcher_account_limited_to_write_roles_refuses_a_read_role(self):
-        self.begin()
+        self.start_main()
         err = self.refused("spawn", "--role", "reviewer", "--account", "box", "审阅", run="r1")
         self.assertIn("write", err)
 
@@ -180,7 +206,6 @@ class ReportedSession(Case):
         catalog["harnesses"]["fake"]["attention_grace"] = 30
         self.catalog.write_text(json.dumps(catalog))
         self.start_job()
-        self.ok("begin", "feature", run="r1")
         self.ok("spawn", "--role", "reviewer", "审阅", run="r1")
 
     def test_a_new_run_starts_without_a_session_argument(self):

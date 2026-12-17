@@ -14,6 +14,9 @@
     email = "liyifeng@philoai.com";
 
     settings = {
+      ai.automation.sharedPaths = [ "/nfs" ];
+      ai.automation.sharedAccounts = "/nfs/aor/.infra/agent/accounts";
+
       # 服务器用途，不要 Music / Videos / Public 这些 XDG 用户目录
       system.xdg.userDirs = false;
 

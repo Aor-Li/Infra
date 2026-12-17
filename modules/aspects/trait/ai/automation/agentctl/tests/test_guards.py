@@ -12,10 +12,9 @@ class Guards(Case):
             {**CATALOG, "limits": {"live_runs": 2, "rounds": 2, "delegations": 4}}))
         self.commit("a.txt", "one\n")
         self.start_job()
-        self.ok("begin", "feature", run="r1")
 
     def journal(self):
-        p = self.root / ".infra-agent" / self.job / "state" / "journal.jsonl"
+        p = self.job_meta() / "journal.jsonl"
         return [json.loads(l) for l in p.read_text().splitlines()]
 
     def reviewer(self, *flags):
@@ -58,7 +57,7 @@ class Guards(Case):
         self.assertIn(("r2", "send"), [(e.get("run"), e.get("action")) for e in self.journal()
                                        if e["event"] == "over-limit"])
 
-    def test_delegations_are_counted_across_the_task_including_new_rounds(self):
+    def test_delegations_are_counted_across_the_job_including_new_rounds(self):
         for _ in range(3):  # 每次委派后关掉，存活数不触发
             run = self.reviewer().stdout.strip()
             self.ok("close", run, "--force", run="r1")
@@ -69,13 +68,13 @@ class Guards(Case):
         self.ok("close", "r5", run="r1")
         self.assertIn("4", self.reviewer().stderr)
 
-    def test_a_new_task_starts_counting_from_zero(self):
+    def test_a_new_job_starts_counting_from_zero(self):
         for _ in range(4):
             run = self.reviewer().stdout.strip()
             self.ok("close", run, "--force", run="r1")
         self.assertNotEqual(self.reviewer().returncode, 0)
 
-        self.ok("finish", run="r1")
-        self.ok("begin", "feature", run="r1")
+        self.ok("stop", self.job)
+        self.start_job()
 
         self.assertEqual(self.reviewer().returncode, 0)

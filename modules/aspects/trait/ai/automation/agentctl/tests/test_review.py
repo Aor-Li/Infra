@@ -8,7 +8,6 @@ class Review(Case):
         super().setUp()
         self.base = self.commit("a.txt", "one\n")
         self.start_job()
-        self.ok("begin", "feature", run="r1")
 
     def review(self):
         self.ok("spawn", "--role", "reviewer", "审 a.txt", run="r1")
@@ -19,7 +18,7 @@ class Review(Case):
 
     def test_a_review_of_a_clean_committed_tree_is_current(self):
         self.review()
-        self.assertEqual(self.verdict(), {"uncommitted": False, "stale": []})
+        self.assertEqual(self.verdict(), {"uncommitted": False, "stale": [], "write_overlap": False})
         self.assertNotIn("过期", self.ok("show", "r2", run="r1").stdout)
 
     def test_a_review_started_on_uncommitted_changes_is_not_refused_but_marked(self):
@@ -43,7 +42,7 @@ class Review(Case):
     def test_a_writer_from_another_job_on_the_same_root_also_makes_it_stale(self):
         self.review()
         first = self.job
-        self.ok("finish", run="r1")
+        self.ok("pause", run="r1")
         second = self.start_job()
         self.ok("spawn", "--role", "implementer", "修", run="r1")
 

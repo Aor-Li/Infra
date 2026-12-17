@@ -19,7 +19,7 @@
   main       false 表示不能用来启动 Main Run
   access     允许的 Role 权限（read / write）；缺省两种都行
 
-账号目录是本机状态：同一个账号在每台机器上各登录一次。它和默认登录是两次独立的登录，互不影响。
+账号目录可由集群节点共享；{local_state} 是每台主机、每个账号独立的运行状态目录。它和默认登录是两次独立的登录，互不影响。
 """
 import os
 from pathlib import Path
@@ -36,7 +36,7 @@ def entry(catalog, name):
 
 
 def home_dir(ctx, name):
-    return ctx.state / "accounts" / name
+    return ctx.account_root / name
 
 
 def check(catalog, name, *, access=None, main=False):
@@ -60,7 +60,11 @@ def _link_shared(home, spec):
         if link.is_symlink() and os.readlink(link) != str(target):
             link.unlink()
         if not link.is_symlink() and not link.exists() and target.exists():
-            link.symlink_to(target)
+            try:
+                link.symlink_to(target)
+            except FileExistsError:
+                if not link.is_symlink() or os.readlink(link) != str(target):
+                    raise
 
 
 def state(ctx, name, acct):
@@ -94,7 +98,7 @@ def environment(ctx, name, acct, ready=True):
         home.mkdir(parents=True, exist_ok=True)
         home.chmod(0o700)
         _link_shared(home, acct["home"])
-    env = {k: v.format(home=home) for k, v in (acct.get("env") or {}).items()}
+    env = {k: v.format(home=home, local_state=ctx.account_local / name) for k, v in (acct.get("env") or {}).items()}
     for var, path in (acct.get("secrets") or {}).items():
         try:
             env[var] = Path(path).read_text().strip()

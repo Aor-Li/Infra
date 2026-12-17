@@ -4,7 +4,7 @@
 #   harness/  agent 程序本体，一个 harness 一个叶子
 #   account/  订阅账号：日常默认登录的切换，以及受管 Run 点名使用的具名账号
 #   role/     与 harness 无关的职责定义，一个 Role 一个叶子
-#   automation/  受管 Run：agentctl 程序、Playbook 与运行协议，术语与规则见 automation/automation.nix
+#   automation/  受管 Run：agentctl 程序与运行协议，术语与规则见 automation/automation.nix
 #   skill/    skill 来源的统一管理，一个来源一个叶子；各 harness 装的是同一份
 #
 # prompt、插件等其余资产仍由各 harness 按自己默认的方式管理（如 Claude 的插件市场）。

@@ -1,4 +1,4 @@
-"""本机的 Job 登记：<状态目录>/jobs/<job>.json。run 只写这里，不碰 Root。"""
+"""本机的 Job 登记：<状态目录>/host/<主机名>/jobs/<job>.json。"""
 import os
 import secrets
 import shutil
@@ -7,11 +7,12 @@ import sys
 import time
 from pathlib import Path
 
-from . import store
+from . import generation, records, store
+from .context import Refused
 
 
 def path(ctx, job):
-    return ctx.state / "jobs" / f"{job}.json"
+    return ctx.host_state / "jobs" / f"{job}.json"
 
 
 def load(ctx, job):
@@ -23,21 +24,36 @@ def save(ctx, record):
 
 
 def all_local(ctx):
-    d = ctx.state / "jobs"
+    d = ctx.host_state / "jobs"
     records = [store.read(p) for p in sorted(d.glob("*.json"))] if d.exists() else []
     return sorted(records, key=lambda r: r["created"])
 
 
-def new_id(ctx):
+def new_id(ctx, root, reserve_materials=False):
+    reserved = ctx.state / "ids"
+    reserved.mkdir(parents=True, exist_ok=True)
+    materials = Path(root) / ".infra-agent" / "jobs"
     while True:
-        job = "j" + secrets.token_hex(2)
-        if not path(ctx, job).exists():
-            return job
+        job = "j" + secrets.token_hex(12)
+        if (materials / job).exists():
+            continue
+        try:
+            (reserved / job).touch(exist_ok=False)
+        except FileExistsError:
+            continue
+        if reserve_materials:
+            try:
+                (materials / job).mkdir()
+            except FileExistsError:
+                continue
+        return job
 
 
-def create(ctx, *, root, harness, role, delegates, session, account=None):
+def create(ctx, *, root, harness, role, delegates, session, account=None, token=None, workdir=None):
     record = {
-        "job": new_id(ctx),
+        "job": new_id(ctx, root, reserve_materials=token is not None),
+        "generation": token, "bare": role is None,
+        "build": ctx.environ.get("INFRA_AGENT_BUILD"),
         "root": str(root),
         "host": ctx.host,
         "harness": harness,
@@ -45,10 +61,18 @@ def create(ctx, *, root, harness, role, delegates, session, account=None):
         "role": role,
         "delegates": delegates,
         "session": session,
-        "status": "active",
         "devenv": "未记录",  # 启动 Main Run 时由 exec_main 填上
         "created": time.time(),
     }
+    if token is None:
+        record["status"] = "active"
+    record["workdir"] = str(workdir or root)
+    path(ctx, record["job"]).parent.mkdir(parents=True, exist_ok=True)
+    if token:
+        locations = ctx.state / "locations"
+        locations.mkdir(exist_ok=True)
+        store.write(locations / (record["job"] + ".json"),
+                    {k: record[k] for k in ("job", "root", "host", "generation")})
     save(ctx, record)
     return record
 
@@ -61,16 +85,24 @@ def find_root(cwd):
     return None
 
 
+def locate(ctx, job):
+    info = store.read(ctx.state / "locations" / f"{job}.json")
+    if info:
+        return {**info, "status": "remote", "role": None, "delegates": []}
+
+
 def from_root(root, job):
     """别的主机启动的 Job：本机没有登记，从 Root 下的记录读它的身份。"""
-    m = store.read(root / ".infra-agent" / job / "state" / "manifest.json")
-    if m is None:
+    current = generation.current(root)
+    if not current or current["protocol"] != generation.PROTOCOL:
         return None
-    return {**m, "delegates": [], "status": "remote"}
+    m = records.manifest({"root": root, "job": job, **current})
+    if m:
+        return {**m, "delegates": []}
 
 
 def gcroots(ctx, job):
-    return ctx.state / "gcroots" / job["job"]
+    return ctx.host_state / "gcroots" / job["job"]
 
 
 def hold(ctx, job):
@@ -103,6 +135,10 @@ def release(ctx, job):
 
 def _started(pid):
     """进程的启动时刻（/proc 里的第 22 个字段），用来区分被复用的 pid。"""
+    if sys.platform == "darwin":
+        result = subprocess.run(["ps", "-p", str(pid), "-o", "lstart="], text=True,
+                                capture_output=True, env={**os.environ, "LC_ALL": "C"})
+        return result.stdout.strip() or None
     try:
         stat = Path(f"/proc/{pid}/stat").read_text()
     except OSError:
@@ -122,8 +158,15 @@ def process_alive(proc):
 
 
 def mark_main(ctx, record):
-    record["main"] = this_process(ctx)
-    save(ctx, record)
+    with store.locked(path(ctx, record["job"]).parent):
+        latest = load(ctx, record["job"])
+        if not latest or latest.get("status") == "stopped":
+            raise Refused(f"Job {record['job']} 已停止或本机登记已清除。")
+        if main_alive(latest):
+            raise Refused(f"Job {record['job']} 的 Main Run 还在运行，不能启动第二份。")
+        record["main"] = this_process(ctx)
+        record["session"] = latest["session"]
+        save(ctx, record)
 
 
 def main_alive(record):

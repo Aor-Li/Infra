@@ -130,6 +130,11 @@
 
       # Role 的 subagents = false：去掉 Agent 和 Workflow 两个工具（2.1.337 里的名字）。只按参数渲染过，
       # 没有在真实会话里确认过模型确实看不到它们；目前也没有 Role 用到。
+      delegating = ''
+
+        用 Claude 的后台命令执行 `infra agent wait <Run 编号>`。等待期间可以继续与用户对话，
+        收到后台命令完成通知后用 show 核对结果。
+      '';
       renderRole =
         name: role:
         let
@@ -153,6 +158,7 @@
 
               这个 Role 该用的 skill：${lib.concatStringsSep "、" role.skills}。
             ''
+            + lib.optionalString (role.delegates != [ ]) (config.aor.agent.delegationProtocol + delegating)
           );
         in
         {
@@ -179,18 +185,10 @@
           ];
         };
 
-      playbookPlugin = pkgs.runCommand "claude-infra-plugin" { } ''
-        install -Dm644 ${
-          pkgs.writers.writeJSON "plugin.json" {
-            name = "infra";
-            description = "Playbooks for managed Runs, triggered by the user as /infra:<name>";
-          }
-        } $out/.claude-plugin/plugin.json
-        cp -r ${config.aor.agent.playbooks} $out/skills
-      '';
     in
     {
       aor.agent.launch.claude = {
+        nested_delegation = true;
         session = {
           new = [
             "--session-id"
@@ -206,12 +204,6 @@
         # 配置目录仍是日常的 ~/.claude。「登录」形态（CLAUDE_CONFIG_DIR 指向账号目录）没有实测，暂不声明。
         account.secretEnv = "CLAUDE_CODE_OAUTH_TOKEN";
         roles = lib.mapAttrs renderRole config.aor.agent.roles;
-      }
-      // lib.optionalAttrs (config.aor.agent.playbooks != null) {
-        plugin = [
-          "--plugin-dir"
-          "${playbookPlugin}"
-        ];
       };
 
       programs.claude-code = {

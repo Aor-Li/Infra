@@ -139,7 +139,7 @@ nix → system → network / security → repo → desktop → dev / ai / app / 
 | 新增、修改或绑定 Env / Project | `trait/env/env.nix`、`trait/env/project/project.nix`、`meta/env-class/` |
 | 给能力加按需的一面（`devenv` class） | `trait/dev/lang/clang.nix`；`devenv` class 里没有 `host` / `user` / `settings` |
 | 新增或移动 `infra <领域> <动作>` 命令 | `trait/cli/cli.nix` |
-| Role、Playbook、受管 Run、`infra agent` | `trait/ai/automation/automation.nix` |
+| Role、受管 Run、`infra agent` | `trait/ai/automation/automation.nix` |
 | 新增 SSH 连接身份或客户端差异 | `trait/network/ssh/README.md`；身份与密文放所属 entity 目录的 `ssh.nix` / `ssh-secrets.yaml`，客户端显式 include 它的 `.provides.ssh` |
 | 常驻仓的成员、路径与补齐 | `trait/repo/repo.nix` |
 | 给 aspect 加 `settings` | `meta/aspect-settings/default.nix` |

@@ -5,7 +5,6 @@ class Spawn(Case):
     def setUp(self):
         super().setUp()
         self.start_job()
-        self.ok("begin", "feature", run="r1")
 
     def test_spawn_opens_an_unfocused_tab_that_runs_the_resume_command(self):
         out = self.ok("spawn", "--role", "reviewer", "审阅 open.txt 的改动", run="r1").stdout
@@ -13,11 +12,12 @@ class Spawn(Case):
         self.assertEqual(out.strip(), "r2")
         (call,) = self.rex_calls()
         head, command = call[: call.index("--")], call[call.index("--") + 1:]
-        run_dir = self.root / ".infra-agent" / self.job / "state" / "runs" / "r2"
+        run_dir = self.root / ".infra-agent/jobs" / self.job / "runs" / "r2"
         self.assertEqual(head[:2], ["window", "new"])
         self.assertTrue(head[2].startswith("reviewer·"))
         self.assertIn("--focus=false", head)
         self.assertIn("--keep-open", head)
+        self.assertEqual(head[head.index("-s") + 1], "block:main")
         self.assertEqual(option(head, "-c"), [str(run_dir)])  # 只读 Role 以 Run 目录为启动目录
         # 身份全在命令的参数里：Rex 重启后用同一条命令把它接回来
         self.assertEqual(option(head, "--env"), [])
@@ -36,6 +36,8 @@ class Spawn(Case):
         self.assertIn(str(self.root), argv[5])
         self.assertIn(str(run_dir), argv[5])
         self.assertNotIn("--plugin-dir", argv)
+        self.assertIn("infra agent report", argv[-1])
+        self.assertIn("收到新指令或答复，做完后再次 report", argv[-1])
         self.assertEqual(launch["cwd"], str(run_dir))
         self.assertEqual(
             {k: launch["env"][k] for k in ("INFRA_AGENT_JOB", "INFRA_AGENT_RUN", "INFRA_AGENT_ROOT")},
@@ -95,4 +97,4 @@ class SpawnWithoutTask(Case):
     def test_first_spawn_creates_the_record_dir(self):
         job = self.start_job()
         self.ok("spawn", "--role", "reviewer", "x", run="r1")
-        self.assertTrue((self.root / ".infra-agent" / job / "state" / "runs" / "r2").is_dir())
+        self.assertTrue((self.root / ".infra-agent/jobs" / job / "runs" / "r2").is_dir())

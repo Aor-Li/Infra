@@ -35,14 +35,12 @@ def new_session(entry):
 
 
 def command(entry, role, *, session, resume=False, prompt=None, **places):
-    """拼命令：可执行文件、会话参数、Playbook 插件（只给有委派权的 Role）、Role 的其余参数。"""
+    """拼命令：可执行文件、会话参数、Role 的其余参数。"""
     spec = role_entry(entry, role)
     template = spec["argv"]
     places = {"session": session, "prompt": prompt or "", **places}
     fill = lambda parts: [p.format(**places) for p in parts]
     head = fill(entry["session"]["resume" if resume else "new"])
-    if spec["delegates"]:
-        head += entry.get("plugin", [])
     rest = [p for p in template[1:] if prompt is not None or "{prompt}" not in p]
     if rest and rest[-1] == "--":  # 没有初始输入时，不留下悬空的分隔符
         rest.pop()

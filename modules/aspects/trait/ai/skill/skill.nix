@@ -10,11 +10,9 @@
 #   Origin         来源的原文，锁在 flake input 里（或别的 trait 自带的那一份）。
 #   Adapted        本机所有 harness、所有对话都拿到的那一份，即 aor.agent.skills。对 Origin 的改写发生在
 #                  这一层、写在来源自己的叶子里（如 matt-pocock/ 的同名改写版），日常的 claude / codex 也吃到。
-#   Role-Specific  受管 Run 里按 Role 和 Playbook 叠加的定制，只对那次 Run 生效。它把 Adapted 当作不可改的
-#                  输入，规则见 ../automation/automation.nix 的「Playbook 与 Task」。
-# 判断一处定制属于哪层：所有对话都该如此 → Adapted；只有某个 Role 或 Playbook 需要 → Role-Specific。
-#
-# Playbook 不走这里：它只叠加给有委派权的受管 Run，由 harness 打成插件（见 ../automation/automation.nix）。
+#   Role-Specific  受管 Run 里按 Role 叠加的定制（Role 的说明，以及它用 skills 字段点名的 skill），只对那次 Run
+#                  生效。它把 Adapted 当作不可改的输入，见 ../role/role.nix。
+# 判断一处定制属于哪层：所有对话都该如此 → Adapted；只有某个 Role 需要 → Role-Specific。
 { den, ... }:
 {
   den.aspects.ai.skill = {

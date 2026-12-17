@@ -16,6 +16,17 @@ def _git(repo, *args):
     )
 
 
+def worktree_root(cwd):
+    from .context import Refused
+    top = _git(cwd, "rev-parse", "--show-toplevel")
+    if top.returncode == 0:
+        return Path(top.stdout.rstrip("\n")).resolve()
+    if _git(cwd, "rev-parse", "--git-dir").returncode == 0:
+        trees = _git(cwd, "worktree", "list").stdout.strip()
+        raise Refused(f"{cwd} 是 git 数据目录或 bare 仓顶层。请在工作区启动：\n{trees}")
+    return cwd
+
+
 def under(root):
     """Root 所在仓和它已初始化的 submodule（递归）。Root 不在 git 仓里时为空。"""
     p = _git(root, "rev-parse", "--show-toplevel")

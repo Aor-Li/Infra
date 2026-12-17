@@ -9,10 +9,11 @@ def _rex(*args, stdin=None):
     return subprocess.run(["rex", *args], capture_output=True, text=True, input=stdin)
 
 
-def new_window(label, *, cwd, argv):
+def new_window(label, *, caller_block, cwd, argv):
     """在当前 session 新开一个不抢焦点的标签页运行 argv，进程退出后保留。
     不用 --env 传身份：Rex 把它和 pane 一起保存，重启后还在，而恢复命令的身份全在参数里。"""
-    p = _rex("window", "new", label, "--focus=false", "--keep-open", "-c", str(cwd),
+    # TODO: 分屏（在调用者的 pane 旁边开）。要和 runs.end 的按 pane 回收一起做，见 automation.nix 的「之后」。
+    p = _rex("window", "new", label, "-s", caller_block, "--focus=false", "--keep-open", "-c", str(cwd),
              "--json", "--", *argv)
     if p.returncode != 0:
         raise Refused(f"Rex 没能开出标签页：{p.stderr.strip()}")
@@ -31,7 +32,9 @@ def pane_state(block):
 
 
 def close_window(window):
-    _rex("window", "close", window)
+    result = _rex("window", "close", window)
+    if result.returncode and not (window in result.stderr and "not found" in result.stderr):
+        raise Refused(f"Rex 未能关闭 {window}：{result.stderr.strip()}")
 
 
 def send(block, text):

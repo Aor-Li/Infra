@@ -16,6 +16,12 @@ class Context:
         self.host = env.get("INFRA_AGENT_HOST") or socket.gethostname()
         # 正式安装时由 agentctl 的包装脚本给出（automation.nix 的 aor.agent.stateDir）；这里的缺省值与它一致。
         self.state = Path(env.get("INFRA_AGENT_STATE") or Path.home() / ".infra/agent")
+        self.host_state = self.state / "host" / self.host
+        shared = env.get("INFRA_AGENT_SHARED_ACCOUNTS")
+        self.account_root = Path(shared) if shared else self.host_state / "accounts"
+        # 集群的 HOME 在节点本地，即使 ~/.infra 软链到共享盘，这里的数据库仍在本机。
+        data_home = Path(env.get("XDG_STATE_HOME") or Path(env.get("HOME") or Path.home()) / ".local/state")
+        self.account_local = data_home / "infra/account-state" / self.host
         # 调用者：程序在启动 Run 时写进环境的编号。没有就是用户本人。
         self.run = env.get("INFRA_AGENT_RUN")
         self.job = env.get("INFRA_AGENT_JOB")

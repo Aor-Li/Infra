@@ -6,7 +6,6 @@ class Send(Case):
         super().setUp()
         self.commit("a.txt", "one\n")
         self.start_job()
-        self.ok("begin", "feature", run="r1")
         self.ok("spawn", "--role", "implementer", "实现 a", run="r1")
 
     def run_r2(self):

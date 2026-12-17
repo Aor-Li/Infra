@@ -1,14 +1,9 @@
-"""Root 下的记录：<Root>/.infra-agent/。第一次 begin 或 spawn 时才创建。
-
-  .infra-agent/task.json                 Task 锁，该 Root 下所有 Job 共用
-  .infra-agent/<job>/state/manifest.json 这个 Job 的身份和 Task 历史
-  .infra-agent/<job>/state/journal.jsonl 只追加的事件
-"""
+"""任务材料在 jobs/<job>/，程序使用的 manifest、journal 和 Run 状态在 meta/<代号>/jobs/<job>/。"""
 import subprocess
 import time
 from pathlib import Path
 
-from . import jobs, store
+from . import generation, repos, store
 from .context import Refused
 
 DIR = ".infra-agent"
@@ -19,11 +14,11 @@ def agent_dir(root):
 
 
 def job_dir(job):
-    return agent_dir(job["root"]) / job["job"]
+    return agent_dir(job["root"]) / "jobs" / job["job"]
 
 
 def manifest_path(job):
-    return job_dir(job) / "state" / "manifest.json"
+    return generation.meta(job) / "jobs" / job["job"] / "manifest.json"
 
 
 def manifest(job):
@@ -32,40 +27,64 @@ def manifest(job):
 
 def journal(job, event, **data):
     store.append(
-        job_dir(job) / "state" / "journal.jsonl",
+        manifest_path(job).with_name("journal.jsonl"),
         {"time": time.time(), "event": event, **data},
     )
 
 
-def ensure(ctx, job):
-    """在 Root 下建立这个 Job 的记录目录，并让 git 忽略 .infra-agent/。"""
-    if manifest_path(job).exists():
-        return
-    _refuse_nesting(ctx, Path(job["root"]))
-    store.write(manifest_path(job), {
+def all_in_generation(job):
+    return [m for path in sorted((generation.meta(job) / "jobs").glob("*/manifest.json"))
+            if (m := store.read(path)) is not None]
+
+
+def require_slot(job, host):
+    for other in all_in_generation(job):
+        if other["job"] != job.get("job") and other["access"] == "write" and other["status"] == "active":
+            where = f"请到 {other['host']} 执行 " if other["host"] != host else "请先执行 "
+            ident = other["job"]
+            raise Refused(f"写 Job 名额由 {ident}（Role {other['role']}，主机 {other['host']}）持有。"
+                          f"{where}infra agent pause {ident} 或 infra agent stop {ident}。")
+
+
+def mark_write_overlap(job):
+    """调用方持有代锁。在只读 Job 的有效期内记录与写 Job 的重叠。"""
+    for other in all_in_generation(job):
+        if other["access"] == "read" and other["status"] != "stopped" and not other.get("write_overlap"):
+            other["write_overlap"] = True
+            store.write(manifest_path(other), other)
+
+
+def status(job):
+    return job.get("status") if job.get("bare") else manifest(job).get("status")
+
+
+def require_active(job):
+    state = status(job)
+    if state == "paused":
+        raise Refused(f"Job {job['job']} 已暂停，请先执行 infra agent unpause {job['job']}。")
+    if state != "active":
+        raise Refused(f"Job {job['job']} 已停止，请重新执行 infra agent run。")
+
+
+def ensure(job, access):
+    """在代锁内初始化新 Job。jobs.new_id 已经独占创建材料目录。"""
+    manifest_path(job).parent.mkdir()
+    (manifest_path(job).parent / "runs").mkdir()
+    (job_dir(job) / "runs").mkdir()
+    (job_dir(job) / "runs/r1").mkdir()
+    summary = {
         "job": job["job"], "host": job["host"], "root": job["root"],
         "harness": job["harness"], "role": job["role"], "session": job["session"],
-        "tasks": [],
-    })
-    _git_exclude(Path(job["root"]))
+        "generation": job["generation"], "status": "active", "access": access,
+        "workdir": job["workdir"], "created": job["created"],
+    }
+    if access == "read":
+        summary["review_start"] = repos.snapshot(job["root"])
+        summary["write_overlap"] = any(
+            other["access"] == "write" and other["status"] == "active" for other in all_in_generation(job)
+        )
+    store.write(manifest_path(job), summary)
     journal(job, "job-recorded")
-
-
-def _refuse_nesting(ctx, root):
-    """Root 之间不允许嵌套。向上看祖先目录；向下只能靠本机登记过的 Root 列表。"""
-    for parent in root.parents:
-        if agent_dir(parent).is_dir():
-            raise Refused(
-                f"{root} 处在另一个 Root 之内：{parent}。"
-                f"请到 {parent} 启动，或者换一个不在它下面的目录。"
-            )
-    for other in jobs.all_local(ctx):
-        inner = Path(other["root"])
-        if root in inner.parents and agent_dir(inner).is_dir():
-            raise Refused(
-                f"{root} 之下已经有一个 Root：{inner}。"
-                f"请到 {inner} 启动，或者先结束那里的 Job 并移走它的 {DIR}/。"
-            )
 
 
 def _git_exclude(root):

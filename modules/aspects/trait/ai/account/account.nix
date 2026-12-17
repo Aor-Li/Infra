@@ -10,8 +10,8 @@
 #   密钥    凭据是一段长期有效的文字，放在 sops 里，启动时读出来经环境变量交给 harness。只适合不会自己
 #           变化的凭据（Claude 的 `claude setup-token`）。仓库里只有 sops 的引用，内容不进 store、记录和日志。
 #   登录    凭据是 harness 自己维护、会轮换的登录状态（Codex 的 ChatGPT 登录），放不进 sops。每个账号有一个
-#           账号目录（本机状态目录下），harness 的配置目录指向它：登录状态和会话是账号自己的，配置、规则、
-#           hook、skill 链接到默认配置目录共用。每台机器用 `infra agent login <名字>` 登录一次；它和默认登录
+#           账号目录，harness 的配置目录指向它：登录状态和会话是账号自己的，配置、规则、
+#           hook、skill 链接到默认配置目录共用。共用账号目录的集群只需执行一次 `infra agent login <名字>`；它和默认登录
 #           是两次独立的登录，互不顶替。不要把默认目录里的登录文件复制过来：两份共用一条轮换链，先刷新的
 #           一方会让另一方失效。
 #   启动器  harness 在别处运行（容器），由一条命令代替 harness 的可执行文件。本机的环境带不进去，所以不激活
@@ -52,7 +52,12 @@
                 login = lib.mkOption {
                   type = lib.types.bool;
                   default = false;
-                  description = "登录形态：账号有自己的账号目录，由用户在每台机器上登录一次。";
+                  description = "登录形态：账号有自己的账号目录，由用户登录，共享目录的节点沿用同一次登录。";
+                };
+                nestedDelegation = lib.mkOption {
+                  type = lib.types.bool;
+                  default = true;
+                  description = "该账号的 Delegated Run 能否再委派。";
                 };
                 launcher = lib.mkOption {
                   type = lib.types.nullOr (lib.types.listOf lib.types.str);
