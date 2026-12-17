@@ -396,12 +396,13 @@
 #                与 Codex 的 session_meta 和对应会话文件名一致。Lustre 上 dgx0020、dgx0014 通过同一个
 #                起跑信号并发：run 与 run、run 与 unpause 各只有一个成功，另一方收到当前名额持有者。
 #                dgx0014 的 Rex 入口和进程仅供本次验收，结束后清理。
-#   7 委派树     已接入控制动作，默认 Role 的开放条件见下方验收场景。Run 记录加上级和委派权；调用者判断从「是不是 Main Run」改为父子；兄弟互斥按子树算；
-#                只有 running 的父 Run 能激活孩子；带委派权的 Run 回报时拿 Root 的锁并做子树检查（没有委派权
-#                的回报路径不变）；close 的子树检查，强制关闭先封住这一支、核实 Rex 的结果再释放占用；深度
-#                护栏；show 显示树；attention 只由 Main Run 消费；账号和 harness 的「Delegated Run 能不能
-#                委派」；恢复的协议补充。先用验收专用的 Role 表把树跑通，最后才给 orchestrator 的委派权加上
-#                feature
+#   7 委派树     已实现，真实 Claude 验收待跑。Run 记录 parent 和 delegates，协议编号为 3。
+#                dgx0020：198 项标准库测试。用 aor@turbo-ai activationPackage 的 infra、配套 attention hook、
+#                临时 Git 仓和独立 Rex server 跑假 harness：三层委派、兄弟写互斥、越级 send 拒绝、子树
+#                回报的 HEAD 对比、数量与深度护栏、账号与 harness 限制均通过。两次并发 wait 只消费一次
+#                深层 attention，等待其它直接子 Run 也能收到。Rex 重启接回三层，逐级 send 成功。
+#                手动关中间层后叶子仍挡住兄弟；注入关闭失败时保留占用，重试成功。暂停开窗请求并强制
+#                回收，晚到的窗口也被清掉。默认 orchestrator 加入 feature 的条件仍是下方真实场景通过。
 #   8 Codex 中间层  未开始。实测 Codex 当中间层，允许按结果修实现，通过后打开它的字段。要确认的：沙箱里的
 #                spawn 靠放行规则是否照常工作（规则对所有 Codex 会话生效，推断可以，没有跑过）、带委派权的
 #                report 在沙箱里能否拿到这一代的锁、前台 wait 套两层是否可行
