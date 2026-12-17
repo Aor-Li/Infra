@@ -118,3 +118,50 @@ class DelegationTree(PausedProcess):
         with (self.job_meta().parent.parent / "lock").open("a") as held:
             fcntl.flock(held, fcntl.LOCK_EX)
             self.ok("report", "done", run="r3")
+
+    def test_force_close_between_window_creation_and_registration(self):
+        self.feature()
+        with self.paused(("spawn", "--role", "implementer", "work"), """
+            from agentctl import rex
+            create = rex.new_window
+            def delayed(*args, **kwargs):
+                result = create(*args, **kwargs)
+                pause()
+                return result
+            rex.new_window = delayed
+        """, run="r2") as opening:
+            self.assertIn("创建", self.refused("close", "r2", "--force", run="r1"))
+        self.assertNotEqual(opening.returncode, 0)
+        self.ok("close", "r2", "--force", run="r1")
+        self.assertEqual(set(json.loads((self.rexdir / "blocks.json").read_text()).values()), {"gone"})
+        self.assertEqual(self.json("show", run="r1")["occupancy"], [])
+
+    def test_late_leaf_publication_cannot_revive_closed_branch(self):
+        self.tree()
+        with self.paused(("report", "done"), """
+            from agentctl import store
+            publish = store.publish
+            def delayed(path, data):
+                pause()
+                return publish(path, data)
+            store.publish = delayed
+        """, run="r3", body="finished") as reporting:
+            self.ok("close", "r2", "--force", run="r1")
+        self.assertEqual(reporting.returncode, 0)
+        self.assertTrue(list(self.dir_of("r3").glob("report-*.json")))
+        self.ok("wait", "r2", run="r1")
+        view = self.json("show", run="r1")
+        self.assertEqual([r["status"] for r in view["runs"]], ["closed", "closed"])
+        self.assertEqual(view["runs"][-1]["reports"], [])
+        self.assertEqual(view["occupancy"], [])
+
+    def test_exited_leaf_restored_before_parent_needs_manual_resume(self):
+        self.tree()
+        self.enter("r2", block="block:b1")
+        self.enter("r3", block="block:b2")
+        self.ok("wait", "r2", run="r1")
+        self.assertIn("父 Run", self.refused("resume", f"{self.job}/r3", block="block:b2"))
+        self.enter_alive("r2", block="block:b1")
+        self.ok("send", "r2", "继续", run="r1")
+        self.enter_alive("r3", block="block:b2")
+        self.assertEqual(self.json("show", "r3", run="r1")["status"], "interrupted")
