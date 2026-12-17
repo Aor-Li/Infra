@@ -84,7 +84,7 @@
       #     让它们在沙箱之外运行（下面的 runRules）。
       #   - 写 Role 用 --add-dir 放行 Run 的材料目录。dgx0020 的 Codex 0.174.0 在新仓默认 read-only，
       #     会在进入对话前拒绝该参数。在 Codex 界面确认信任临时仓后，原生程序在同一目录的权限诊断显示
-      #     workspace-write。接受 Claude 的项目信任提示不会替 Codex 记录信任。现场与回报结果见 5b 分片表。
+      #     workspace-write。接受 Claude 的项目信任提示不会替 Codex 记录信任。
       #   - 没有后台命令的完成通知：命令没跑完时工具先返回，之后要模型自己再去等它的输出；一轮结束之后没有
       #     东西能把它叫醒。所以 Main Run 的 wait 在前台等（下面的 delegating）。
       #   - 只读：workspace-write 沙箱默认放开启动目录、/tmp、$TMPDIR 和用户配置里的 writable_roots，后三样用 -c

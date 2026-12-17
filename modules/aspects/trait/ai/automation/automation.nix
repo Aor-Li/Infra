@@ -1,7 +1,5 @@
 # 提供：受管 Run——`infra agent` 背后的程序 agentctl 与运行协议。
 #
-# 状态：第 1 至 8 片已实现，Claude 和 Codex 均已通过真实三层委派验收。分层验收结果见分片表。
-#
 # 保留原生 `claude`、`codex` 入口，另外提供 `infra agent`。计划、分工和结果处理由 Main Run 里的模型决定；
 # 程序只负责启动、记录、互斥和回收。框架只补上 harness 原生做不到的四件事：跨 harness 的 Role、与开发环境
 # 组合、独立于对话的记录、在 Rex 里可见可接管的委派。其余一律沿用原生行为，受管 Run 与用户日常的
@@ -43,6 +41,7 @@
 # 流程随 Role 启动。feature 保持目标和验收标准在本 Run 的 spec.md，并按实现、审阅、交付推进。
 # feature 可直接用 run --role feature 启动，也可由 orchestrator 委派到支持中间层的环境。
 # Role 的说明只写职责。只读 Role 的 delegates 必须为空，求值期检查；只读的拆分用 harness 内置的子 agent。
+# 能委派的因此一定是写的 Run，子 Run 的读写级别不会超过父 Run。
 # 运行协议分两段。向下的正文在本 aspect，和各 harness 自己的等待方式一起接在有委派权的 Role 说明后。
 # 向上的回报规则由 spawn 放进初始输入，和 Root、Workdir、本 Run 的目录、票据一起送达。
 # Main Run 向用户交付，Delegated Run 用 report 回报。--bare 不带 Role 或运行协议。
@@ -54,13 +53,8 @@
 # 本代的 meta 目录，同一 Root 的同代 Job 共用。running、blocked、interrupted 持有，其余释放。
 # 并行开发用各自的 worktree，每个是一个 Root；程序不创建 worktree。
 #
-# 一个 Root 最多一个 active 的写 Job。名额与 Job 的 active / paused / stopped 状态以本代 manifest 为准，
-# 在代锁内检查和更新，Main Run 的进程退出不会释放名额。--bare 与只读 Job 可并存。只读 Job 在整个寿命内与
-# active 写 Job 有过重叠时，持久记录重叠，show 会一直标出，即使写 Job 随后暂停或停止。
 # 带委派权的 Run 在其子 Run 持有占用登记期间只写自己的 Run 目录，靠向下运行协议约束。
-# pause 检查占用登记与工作区是否干净，并保存各仓 HEAD。unpause 检查名额、列出暂停期间 HEAD 变化。
-# 暂停期间 spawn、send 和需要占用登记的恢复被拒绝。Main Run 和已回报且释放占用的 Run 可以保持状态接回。
-# resume 只接回对话，暂停状态保留。用户从其它 pane 暂停或取消暂停时，程序把提示发给仍在运行的 Main Run。
+# 一个 Root 最多一个执行中的写 Job，见「名额与暂停」。
 #
 # 范围写在票据里，实际改动以程序的记录为准：写的 Run 启动和回报时，程序记录 Root 下各仓的 HEAD
 # （Root 所在仓加登记过的 submodule）并对比，得出改了哪些仓、有无未提交改动；Delegated Run 的回报只是
@@ -73,6 +67,104 @@
 # 过期在 show 时算出，不写回记录。
 #
 # Delegated Run 在当前分支直接提交。推送、建 MR、提交根仓的子仓指针遵循项目自己的规则，且需要用户明确要求。
+#
+# ── 名额与暂停 ────────────────────────────────────────────────────────────────────────────────
+#
+# 一个 Root 最多一个执行中的非只读 Job，跨 Job 的保护就是这一条：
+#   非只读    Main Run 的 Role 有写权限。只读 Role 的 Job 和 --bare 不占名额，也不受这条限制。
+#   执行中    既没有 paused 也没有 stopped；Main Run 的进程不在了仍然算。别的主机启动的 Job 同样占名额。
+#   状态      active / paused / stopped 只以这一代 meta 里的 Job 摘要为准，在这一代的锁内检查并写入。本机登记只放
+#             进程号、会话编号这类本机才有意义的东西——hook 和启动都会把它整份重写。只有归属主机能改状态，
+#             别的主机只指出该去哪台机器。run 取得名额之后启动失败，把名额放掉。
+#   检查      run 和 unpause 在名额被占时拒绝，指出是哪个 Job、什么 Role、哪台主机，并给出 pause 和 stop
+#             的命令（别的主机上的指出归属主机）。不占名额的 run 只列出这个 Root 下已有的 Job，照常启动。
+#   pause     用户和该 Job 的 Main Run 都能调用，Main Run 的进程不在时也可以。两个前提，不满足就拒绝，不设
+#             --force：没有 Run 持有占用登记（列出是哪几支挡着，逐支 close）；工作区干净（判据同委派写之前
+#             的检查，提示先提交或 stash）。同时记下各仓的 HEAD。
+#             暂停期间这个 Job 的 spawn 和 send 被拒绝；需要取得占用登记的接回也被拒绝，pane 里留一句
+#             「unpause 之后再 resume」，之后要手动接回或 close 重新委派（Rex 对一条恢复记录只试一次）。
+#             不需要占用的接回照常：回报过的 Run、Main Run 本身，状态不变。
+#             Main Run 自己不改项目文件只靠协议：pause 的输出写明「继续之前不要再改项目文件」，由别处调用
+#             而它的 pane 还活着时把这句话发进去——这不代表它正在执行的命令已经停下。说明随动作送达，所以
+#             没有委派权的写 Role（直接启动的 implementer）也收得到。
+#             paused 不随进程变化：Rex 重启接回之后仍是 paused。
+#   unpause   调用者同 pause，做和 run 相同的名额检查；输出暂停期间各仓 HEAD 的变化并要求先核对。它和 resume
+#             没有先后要求（由别处调用而 Main Run 还在运行时，提示同样发进它的 pane）：Main Run 不在时 unpause 只改状态、占上名额；resume 一个 paused 的 Job 把对话接回、
+#             仍是 paused，并提示继续工作前执行 unpause。resume 保持原义（把进程接回来），不兼任取消暂停；
+#             stopped 的拒绝；不带编号而候选不止一个时要求给出编号。
+#   unlock    只清除本代占用登记；名额随 Job 状态保留。归属
+#             主机离线、它的 Job 占着名额时，别的主机放掉名额的办法是整代重置（见「换代」）：不设只放掉
+#             一个 Job 的终态，否则原主机回来后会有两个能写的 Job。
+#   并存      只读的 Job 和执行中的写 Job 并存时，它的审阅标注「期间同一个 Root 有执行中的写 Job」：写的一方
+#             改了文件还没提交时，HEAD 和轮次都看不出来。标注是锁内写下的、不撤销的重叠标记，不从当前状态
+#             现算：只读 Job 启动时已有执行中的写 Job，或者它未 stop 期间有写 Job 执行 run 或 unpause，就
+#             记上——写的一方之后又 pause 了，标注也还在。直接启动的 reviewer（r1 没有轮次）按启动到 stop
+#             这一段算。
+#   范围      这条保证的是受管控制动作的名额，和程序观察到的仓库变化。--bare 默认有写权限却不占名额，和日常
+#             的 claude、codex 一样，它的写入归不到任何 Job。
+# 典型用法：Job1 做到一半，提交或 stash 后 pause → 同一个 Root 里 run 出 Job2 修它依赖的问题 → Job2 stop 或
+# pause → Job1 unpause，按输出核对：HEAD 已被 Job2 推进，此前的审阅标为过期。历史回报不改写，Job1 暂停前的
+# 回报记的仍是当时那一轮的 HEAD 变化。
+# 同时进行的并行开发仍然用各自的 worktree，每个是一个 Root。需要并行的开发仓用 bare 布局（`infra repo clone`）：
+# worktree 是项目目录下的子目录，记录在各自的 .infra-agent/ 里；一般的仓的一份检出同一时间只有一个写的 Job。
+# worktree 的路径不能落在另一个 Root 之内（feat/a 和 feat/b 共用一个普通的父目录不算）：外层只要还留着
+# .infra-agent/，哪怕 Job 都 stop 了，内层也会被嵌套检查拒绝。info/exclude 在 worktree 之间是共用的一份
+# （bare 布局下是 .bare/info/exclude），各自在顶层匹配 /.infra-agent/；锁、HEAD 对比、干净检查都经
+# `git -C` 查询，不要求工作区里的 .git 是目录。
+#
+# ── 委派树 ────────────────────────────────────────────────────────────────────────────────────
+#
+# 委派是一棵树，根是 Main Run：
+#   互斥      只在同一个父 Run 的子 Run 之间：要么若干读的，要么只有一个写的。一支是否占用看整棵子树：
+#             一个 Run 自己或它的任何后代持有占用登记，这一支就算占用——父 Run 退出之后，它还活着的孩子
+#             仍然挡住冲突的兄弟。父 Run 自己的写入不走登记，只靠向下协议。
+#             一个 Run 的回报对它整棵子树负责：记录的 HEAD 变化包含子树里所有提交，要看哪一层改了什么得
+#             逐层 show。Main Run 自己的提交不经过登记，从 HEAD 对比里分不出来。
+#   激活      只有 running 的父 Run 能 spawn 或 send（Main Run 则要求 Job 是 active），在 Root 的锁内复核。
+#             回报过的、blocked、interrupted、exited 的都拒绝：要它继续，由它的上级 send。
+#             所有会取得占用登记的入口都做这个复核，连同 Job 的状态一起：第一次进入 pane、接回 exited 的
+#             Run、新一轮的 send、延迟完成的 spawn。
+#             委派权记在 Run 自己的记录里，和它的提示词在同一时刻取值。
+#   指令      send、close、wait 的对象只能是自己直接委派出来的 Run。用户可以 attach 到任何一层的 pane、
+#             stop --force 终止整个 Job；用户对深层 Run 的 send 同样受「激活」约束。
+#             list 列 Job；show 谁都能看整棵树，不带参数时是调用者所在的 Job。
+#   show      只读记录：不对账、不写任何文件、不开写锁，所以只读的 Run 和别的主机都能用。有效的占用登记、
+#             审阅是否过期都现场算出。能可靠看到归属主机进程时，进程已经不在而尚未对账的 Run 显示为
+#             「进程已不在，尚未对账」；别的主机和容器里显示记录里的状态并注明「存活未核实」。
+#             落盘的对账留给归属主机上的控制动作（spawn、send、wait、close、stop、pause、unpause、resume），
+#             这些动作都检查归属主机；journal 里的事件因此可能晚到下一个控制动作。resume 自己对账，不依赖
+#             先执行 show。
+#   回报      下面还有 Run 持有占用登记时，report done / failed 被拒绝，blocked 允许。带委派权的 Run 回报时
+#             在 Root 的锁内做这个检查并改状态，和「激活」互斥；没有委派权的 Run（只读的 Role、implementer）
+#             没有孩子，回报不拿锁、只写自己的 Run 目录——按 Run 记录里的委派权判断，不按读写权限。
+#   回收      close 一个下面还有活着的子 Run 的 Run：拒绝并列出，--force 才连同子树关掉。强制关闭先在锁内
+#             封住这一支（正在开标签页、接回、投递的都算），再从叶子往上关，核实 Rex 的结果之后才释放占用
+#             登记；某一个关不掉时保留它和祖先的登记，可以重试。pane 确实已经不存在的按已经关掉处理。
+#             登记了但没有窗口编号的不能这样算：可能是没开出来，也可能是请求还在途、或窗口已建而编号没落盘。
+#             等到结果，或者留给可重试的清理，拿到晚到的窗口编号后由它关掉。封锁记在 meta 里：叶子的回报
+#             只发布到它的 Run 目录，消费时在锁内看到封锁就不认，晚到的回报不能让终态复活。
+#   护栏      同时存活 6、累计委派 30 按整个 Job 算，覆盖整棵树；一个 Run 的轮次 5。这三个可以越过：
+#             中间层触发时按 blocked 向上回报，逐层传到 Main Run 由它问用户；同意后用 send 把答复逐层传回
+#             去，由原来那个 Run 带 --over-limit 重试。同意经过几层转述，程序仍然无法验证。
+#             深度护栏默认 3（Main Run 的子 Run 是第 1 层），是硬上限，不接受 --over-limit：Role 之间
+#             谁能委派谁可以成环，不在求值期禁止，碰到深度上限就说明在绕圈。要更深的链改 settings。
+#   attention 状态变化：每一层的 wait 都只对调用者指定的、自己直接委派的 Run 返回。attention：只有 Main Run
+#             的 wait 扫整个 Job 的所有 Run（不管参数列的是谁），以 attention 返回并指出实际的 Run 和 pane；
+#             中间层的 wait 不看标记。「提示过哪一次」原子地记在 Main Run 的 Run 目录，按 Run 和标记出现的
+#             时刻去重，同一个 Main Run 的两个 wait 也只报一次；同一次停顿里 hook 重复触发时保留原来的时刻。
+#             wait 不写子 Run 的 attention.json：它由那个 Run 的 hook 写，程序只在 Run 的状态变化时清掉。
+#             show 始终显示当前的标记。只保证 Main Run 正在 wait 时送达。
+#   环境      Role 能委派不等于这次启动的环境能委派。账号和 harness 各有一个字段声明「它的 Delegated Run
+#             能不能委派」；spawn 一个带委派权的 Role 到声明为否的环境时拒绝并说明。cc-claude 为否（容器里
+#             看不到宿主机的进程，一对账就会把还在跑的孩子记成 exited）；Codex 已通过中间层验收，可以承载有委派权的 Role。当 Main Run 不受这个字段影响。
+#   恢复      自上而下逐层唤醒：Main Run 对账后 send 让中间层继续，中间层按向下协议对账自己的子 Run，再重新
+#             wait。「继续还是关掉」仍由直接上级决定，程序不自动让被打断的 Run 继续。
+#             pane 回来的次序不定。仍持有原占用的 Run 照常接回；已经记为 exited、要重新取得占用的，父 Run
+#             还不是 running 时被拒绝（「激活」），而 Rex 对一条恢复记录只试一次：父层恢复并获准继续之后
+#             手动 resume 它，或者 close 后重新委派。不为了让它自动回来而放松父状态的检查。
+#             中间层 exited 而子树还在：孤儿不由上一层接管，上级对它 close --force 连同子树清理，按需要重新
+#             委派；已经提交的成果留在仓里，从 HEAD 对比里看得到。
+#   布局      每个 Run 一个标签页，名字是「Role·票据或简短说明」，不加层级前缀。分屏推迟，见「之后」。
 #
 # ── 状态、回报与轮次 ──────────────────────────────────────────────────────────────────────────
 #
@@ -109,8 +201,8 @@
 # 不在就按目录有没有建成来补全或删掉；已建立的看 .infra-agent/ 还在不在。别的主机不清——几台主机可以各有
 # 一份同名的私有目录（如各自的 /home/aor/Infra）而共用状态目录，看见同名路径证明不了看见的是同一个
 # 文件系统。归属主机长期离线时它的登记清不掉，只能手动删。
-# 第一次使用登记处时，在它的锁内从旧的 Job 登记补录仍有 .infra-agent/ 的 Root：第 5 片没有单独的
-# Root 表，反向检查用的是 Job 登记里的 root 字段。几台主机共用一个 Root 却没有共用状态目录时，跨主机的反向
+# 第一次使用登记处时，在它的锁内从旧的 Job 登记补录仍有 .infra-agent/ 的 Root：第 5 片（引入 current 与代
+# 之前的旧布局，下同）没有单独的 Root 表，反向检查用的是 Job 登记里的 root 字段。几台主机共用一个 Root 却没有共用状态目录时，跨主机的反向
 # 嵌套查不出来。
 #
 # meta 与任务材料：Root 下的记录按「程序会不会读回来做判断」分成两类。
@@ -126,7 +218,7 @@
 #   <Root>/.infra-agent/jobs/<job>/   任务材料；runs/<run>/ 是该 Run 的可写目录（只读 Run 的启动目录，r1 是
 #                                     Main Run 的），另放一个本代专用的结构化回报文件
 # Root 之内跨协议要保持不变的只有三样：lock 的位置、current 的格式、任务材料的目录位置。Root 之外，状态目录
-# 外层的 Root 登记处、Job 占号和它们的锁也要跨协议稳定，见「状态目录」。第 5b 片之前的文件
+# 外层的 Root 登记处、Job 占号和它们的锁也要跨协议稳定，见「状态目录」。第 5 片的文件
 # （.lock、task.json、occupancy/、<job>/）不在这些名字里，原地不动，见「第一次部署」。
 #
 # 换代：current 指定这个 Root 当前使用的代。协议不兼容时重置整代，旧 meta 和任务材料留在各自的目录。
@@ -170,7 +262,7 @@
 #             会把期间别人的改动算进来）。它放在 Run 的可写目录（只读 Run 的沙箱只放开这一处），逻辑上是
 #             meta：控制端只消费本代、当轮、没有消费过的回报，上一代留下的一律忽略。wait 先认已发布的回报，
 #             再把进程消失的判为 exited；show 只读地把已发布、尚未对账的回报合并显示。带委派权的 Run 的
-#             回报检查见第 7 片「回报」。
+#             回报检查见「委派树」的「回报」。
 #             每次进入可回报的 running 只接受一次发布：对账之前的第二次 report 也被拒绝；blocked 收到 send 的
 #             答复之后，即使仍在同一轮，也重新开放一次。wait、show、send、close、占用的判定和 resume 都用这
 #             一套裁决。
@@ -303,7 +395,7 @@
 # login     只能由用户执行：在账号目录里运行 harness 的登录命令，只对「登录」形态的账号有意义。
 # stop      有 running / blocked / interrupted 的 Delegated Run 时默认拒绝并列出，--force 才终止（记为
 #           exited）；然后关子 Run 的 pane、释放占用登记和写 Job 名额。Main Run 的对话和记录保留。
-# pause / unpause  用户或同 Job 的 Main Run 变更 Job 状态，见「互斥与工作区」。
+# pause / unpause  用户或同 Job 的 Main Run 变更 Job 状态，见「名额与暂停」。
 # unlock    用户可在任意主机预览并确认清除当前代的占用登记；Job 本身的状态保留。
 # reset     用户确认后替换整代 current；旧材料可由 run --continue-from <旧 Job> 接续，见「换代」。
 # report    Run 不处于 running 时拒绝。写的 Run 回报时程序记录各仓 HEAD 的变化和未提交的修改。
@@ -361,7 +453,7 @@
 #     重新渲染；协议不兼容时不要求先结束，由用户换代：丢弃整代 meta，保留任务材料。
 #   - Job 按启动时的版本做完（版本固定，修订的前三版）：switch 不打断进行中的 Job。但新程序要能把命令转交给
 #     旧程序，于是要有不随版本变化的入口、按 Job 的 GC root、跨版本的准入锁和摘要；归属主机离线时，还得由
-#     不认识旧格式的程序废弃旧占用。第四轮审阅指出废弃的事务、两把锁的次序和旧进程的在途写回都没有闭合，
+#     不认识旧格式的程序废弃旧占用。废弃的事务、两把锁的次序和旧进程的在途写回都闭合不了，
 #     每补一处都在冻结更多跨版本的格式。现在 meta 不跨协议，Root 之内跨协议不变的只有锁、current 和任务材料
 #     的位置；Root 之外是状态目录里的 Root 登记处和 Job 占号。
 #   - 重置时逐个列出将失效的 Job：预览更具体。但新程序读不懂旧代的 meta，要列就得再冻结一份跨协议的
@@ -407,424 +499,81 @@
 #
 # 上面各节的规则带来的后果，集中列一遍。叠加不等于隔离见 ../role/role.nix。
 #
-#   - 委派是一棵树，指令只在父子之间传（修订）。 有委派权的 Role 在任何一层都可以再委派；`send`、`close`、
+#   - 委派是一棵树，指令只在父子之间传。 有委派权的 Role 在任何一层都可以再委派；`send`、`close`、
 #     `wait` 只对自己直接委派出来的 Run，查看不限。深度和数量靠护栏，数量按整个 Job 算，深度不能越过。
 #     只有 running 的父 Run 能委派或发指令：回报过的中间层不能再长出子树，用户直接对深层 Run `send` 也受此限。
-#   - 同一个委派者的子 Run 之间不能并行写（修订）。 要么若干读的，要么只有一个写的；委派者在子 Run 工作
+#   - 同一个委派者的子 Run 之间不能并行写。 要么若干读的，要么只有一个写的；委派者在子 Run 工作
 #     期间自己不写，每一层都只靠运行协议。一个 Run 的回报对它整棵子树负责；一支是否占用也看整棵子树，父 Run
 #     退出后它的孩子仍然挡住冲突的兄弟。
-#   - 只读的 Role 不能有委派权（修订）。 沙箱里做不了委派；只读的工作要拆分时用 harness 内置的子 agent。
+#   - 只读的 Role 不能有委派权。 沙箱里做不了委派；只读的工作要拆分时用 harness 内置的子 agent。
 #     以后的流程 Role 若要并行委派只读的审阅，它自己就必须有写权限。
-#   - 一个 Root 最多一个执行中的非只读 Job（修订）。 被打断时 `pause` 当前的 Job、另起一个，回来再
+#   - 一个 Root 最多一个执行中的非只读 Job。 被打断时 `pause` 当前的 Job、另起一个，回来再
 #     `unpause`；`pause` 之前要先提交或 stash。忘了 `pause` 或 `stop` 的 Job 会挡住下一次 `run`，归属主机离线
 #     时只能整代重置。并行开发仍然用各自的 worktree。
-#   - 名额保证的范围有限（修订）。 它约束受管的控制动作，不约束进程：暂停的 Main Run 不改文件只靠协议，
+#   - 名额保证的范围有限。 它约束受管的控制动作，不约束进程：暂停的 Main Run 不改文件只靠协议，
 #     `--bare` 有写权限却不占名额。只读的 Job 可以和写的 Job 并存，它的审阅针对的是一个正在变化的工作区。
-#   - 每次带 Role 的 `run` 都在 Root 下留一个记录目录（修订）。 处在别的 Root 之内时这样的 `run` 被拒绝。
-#   - Role 能委派不等于这次启动的环境能委派（修订）。 账号和 harness 各自声明它的 Delegated Run 能不能
+#   - 每次带 Role 的 `run` 都在 Root 下留一个记录目录。 处在别的 Root 之内时这样的 `run` 被拒绝。
+#   - Role 能委派不等于这次启动的环境能委派。 账号和 harness 各自声明它的 Delegated Run 能不能
 #     委派，没有验证过的组合启动不了。
-#   - 在当前对话里原地开始流程的入口没有了（修订）。 走流程要么一开始就用流程 Role 启动，要么由 Main Run
+#   - 在当前对话里原地开始流程的入口没有了。 走流程要么一开始就用流程 Role 启动，要么由 Main Run
 #     委派出去，上下文靠票据传递。
-#   - 中间层没了，它的子树只能清理（修订）。 孤儿不由上一层接管，已经提交的成果留在仓里。
+#   - 中间层没了，它的子树只能清理。 孤儿不由上一层接管，已经提交的成果留在仓里。
 #   - 互斥和委派限制是防误操作，不是安全边界。 占用登记是文件内容，不阻止任何进程读写文件；Main Run 自己的
 #     写入只受运行协议约束。
 #   - 只读的 Run 用沙箱强制，可写的只有它自己的 Run 目录。 它因此跑不了会往项目目录写产物的测试；
 #     `report` 也只能写 Run 目录，占用登记的释放和日志由沙箱之外的控制动作（`wait`、`spawn` 等）对账完成；
-#     修订后 `show` 不再对账，日志里的事件会比实际晚到下一个控制动作。
-#   - Job 归属于启动它的主机，其它机器只能查看，首版不做跨机接管。
-#   - 协议不兼容的升级要换代（修订）。 同一协议编号下 switch 不打断 Job，Role 在下一次启动或接回时更新。
+#     `show` 不对账，日志里的事件会比实际晚到下一个控制动作。
+#   - Job 归属于启动它的主机，其它机器只能查看，不做跨机接管。
+#   - 协议不兼容的升级要换代。 同一协议编号下 switch 不打断 Job，Role 在下一次启动或接回时更新。
 #     协议编号变了，新程序就不再操作这个 Root 上的 Job；仍认得它的旧程序在重置之前照常工作。由用户重置之后
 #     这一代才整体失效：整代 meta 丢弃，任务材料保留，之后新开 Job 接续，
 #     对话续不上——所以进度必须落在任务材料里。重置不需要旧程序在场，离线主机占住的 Root 也能放开；仍在
 #     运行的进程拦不住。第一次切换前，共用一个 Root 的主机要一起 switch。
-#   - Root 之间按目录禁止嵌套（修订）。 反方向的检查查本机状态目录里的登记处，跨主机成立要靠共享状态
+#   - Root 之间按目录禁止嵌套。 反方向的检查查本机状态目录里的登记处，跨主机成立要靠共享状态
 #     目录。路径上嵌套的 worktree 和外层工作区不能都跑带 Role 的 Job。
-#   - 持续职责（初稿的 Daemon）推迟。 它需要可靠的事件唤醒，首版不建设。
+#   - 持续职责（Daemon）推迟。 它需要可靠的事件唤醒。
 #
-# ── 暂存：实现分片与验收（各片完成后删掉对应的行）──────────────────────────────────────────────
+# ── 之后与待办（做完删掉对应的行）─────────────────────────────────────────────────────────────
 #
-#   0 前置实测   已完成（2026-12-10），结果记在 ../harness/claude/claude.nix 和上面的「权限」一节
-#   1 只读贯通   三层验收已通过（2026-12-10）。只支持 Claude 和默认账号；orchestrator、reviewer；/infra:feature；动作 run begin spawn
-#                wait report show list close finish stop unlock resume（resume 仅手动接回 Main Run）；
-#                Task 锁和读的占用登记；不激活开发环境
-#   2 写路径     三层验收已通过（2026-12-10）。implementer、写的占用登记、干净检查、HEAD 对比、
-#                审阅过期、send 与轮次、护栏；开发环境激活（程序一侧在这一片，Env 一侧 2026-12-14 接通：
-#                第 1 层用假的激活程序；第 2 层用真的 devenv 加临时绑定跑过 Main Run 的有绑定、没有绑定、
-#                绑定坏掉、沿用 shell 四种情况；第 3 层 2026-12-14 在绑到 cutlass 的临时仓里用 Claude 跑过：
-#                Main Run 和 reviewer 都在环境里启动，`devenv shell` 一路 exec 到 harness，`infra` 和 harness
-#                之间没有多出进程，两个 pane 的恢复记录都只有 `infra` 这一条；手动 resume 回到原对话且环境
-#                已激活。Rex 重启后的自动接回在有绑定的目录里起初失败——bash 的 devenv hook 抢先进了环境
-#                shell，Run 一份都没起来；改成恢复用的 shell 不挂 hook（trait/env/runtime/devenv.nix）之后
-#                重跑：Main Run 和一个回报过、没有 close 的 reviewer 各被接回一份，都在环境里。
-#                Project 的 task 失败时 `devenv shell` 仍然返回 0，--check 另外看 task 的结果（同日补上，
-#                临时绑定加一个必定失败的 task 验过，没有经过真实的 Run）。
-#                验收时还发现 Claude 的 Run 接回后停在 manual mode，已在 ../harness/claude/claude.nix 修掉
-#                （显式传权限模式）；修后重跑整套场景：reviewer 正在干活时重启 Rex，Main Run 和它各被
-#                接回一份，都是 auto mode，接回后 Main Run 写文件、跑命令，reviewer 把审查做完并上报，
-#                全程没有弹确认框）
-#   3 恢复       三层验收已通过（2026-12-11，第 2、3 层用单独起的 Rex server 真重启过）。Rex 自动恢复、
-#                interrupted、attention 的两个 hook、GC root、attach；接回时用第一次启动时的那个可执行文件。
-#                StopFailure 这一路只直接调用过 hook 程序，没有等到真的 API 错误
-#   4 账号       三层验收已通过（2026-12-11，第 3 层：Claude 的 Main Run 委派 Codex 的 reviewer 和容器里的
-#                implementer）。具名账号的三种形态、run / spawn 的 --account 与 --harness、accounts、login；
-#                为了用 Codex 的多账号验收，提前接入了 Codex 的启动说明（Role、只读沙箱、会话编号回报、
-#                attention）。第 3 层没验到的两项：Codex 的只读沙箱拦下一次真实写入（reviewer 按 Role 说明
-#                自己拒绝了，没走到沙箱；同一组参数用 `codex sandbox` 探测过）、Codex 上的确认框标记
-#                （没出现过确认框，hook 只用样例输入调用过）。验收后才补的一处也没经过真实的 Run：
-#                容器账号的启动器退出时清掉容器里的进程（../account/cc-claude.nix，清理逻辑单独验过）
-#   5 Codex      三层验收已通过（第 1、2 层 2026-12-11，第 3 层 2026-12-14：Codex 的 Main Run 委派 Codex 的
-#                reviewer）。Playbook 插件按次打开、Main Run 的放行规则、Role 里给 Codex 的补充说明，做法和
-#                探测结果见 ../harness/codex/codex.nix；程序一侧没有改动。第 3 层顺带补上了第 4 片的一项：
-#                Codex 的只读沙箱拦下了一次真实写入（Read-only file system）。仍然没验到的：Codex 上的确认框
-#                标记——reviewer 按 Role 说明拒绝申请提升权限，确认框没有出现
-#   5b 换代      已完成。本机通过独立程序包换代、迟到写入、旧版现场回放和协议格式负例。
-#                2026-12-16，dgx0014 用 8e1095d 构建 aor@turbo-ai 的 activationPackage 和 agentctl check（187 项）。
-#                产物里的 infra agent 配真实 Rex、假 harness，从临时检出子目录启动、委派 reviewer、接收 done 回报并收尾；
-#                重置后拒绝接回旧 Job，新 Job 接续旧材料，stop 后仍能 show 旧 Job。
-#                场景 11：dgx0014、dgx0020 在 /nfs 的两个 Lustre 客户端上轮流持锁，另一端释放前取锁失败、释放后成功。
-#                父、子各先启动一次，在登记后 mkdir 前各暂停一次；同时争锁四次，每次只有一个 Root 建代且只登记一个 Job。
-#                第 3 层首批（dgx0020）：Claude 主会话从子目录委派 Codex 0.174.0 implementer。
-#                Codex 启动时有效权限不接受 --add-dir，尚未进入对话就退出；wait 看到 exited。
-#                该批 Root 在 /tmp，不能据此验证额外可写目录边界。
-#                第二批在 dgx0020 的本地 home 下另建临时仓，用同一份 infra。仅给测试用的 Codex 写 Role 显式选
-#                workspace-write、排除临时目录和日常额外可写目录，Run 材料目录由原启动参数 --add-dir 放行。
-#                从 sub 启动的 r2 在沙箱内回报 blocked；写 result.txt 后 git add 被只读 .git 拒绝，再回报 blocked。
-#                收到第二次答复后，r2 经权限审批提交，再在原沙箱回报 done。三份回报都是第 1 轮，快照依次等于
-#                初始 HEAD、初始 HEAD、新提交；journal 对账三次，close、finish 成功。
-#                场景 12：新建权限为 0700 的 Lustre 账号目录，dgx0020 上为 codex-personal 做一次设备登录。
-#                dgx0020（Codex 0.174.0）与 dgx0014（0.177.3）读取同一 auth.json，各经 run --bare --account
-#                启动并收到模型回复。两台的 state、logs 等 SQLite 与 WAL 均在各自的本地 ext4，账号目录里没有 SQLite。
-#                搬迁另在 dgx0014 的隔离环境实测：旧目录引用已登录的测试凭据，搬入 host/dgx0014/accounts 后
-#                登录仍可用。审核已打包的 managed-run SessionStart，首条消息后 Job 登记的编号与 Codex 会话文件一致。
+# TODO: fix、study、watch 这几个流程 Role：内容和方向等用户定；watch 还需要可靠的事件唤醒。
+# TODO: attention 直接通知用户的渠道（桌面通知或 Rex 提示），不依赖 Main Run 正在 wait。
+# TODO: 原地换 Role（同一段对话重启后换成流程 Role）：要先实测换掉系统提示之后的行为。
+# TODO: 逐个验证并修复各 harness 环境的委派能力，cc-claude 优先（现在它的 Delegated Run 不能委派，
+#       也不能当 Main Run，原因见 ../account/cc-claude.nix）。
+# TODO: spawn 的分屏：要改成按 pane 开和关，并验证关闭、强制清理、重启接回都只作用于目标 pane
+#       （agentctl/rex.py 和 runs.py 的 TODO）。
+# TODO: 替用户建 worktree 的显式入口（2026-12-15 定为要做）：例如 `run --worktree <分支>`，程序建 worktree
+#       再以它为 Root 启动 Job；不带参数时行为不变，Root 的定义不动。要定的：worktree 放哪（不能在已有的
+#       Root 之内）、谁清理、bare 布局与一般的仓各怎么放。
+# NOTE: 项目范围暂不建（2026-12-15 定）：Root 之上、同一个代码仓的各个工作区共用的那一层，定义为 git
+#       公共目录（`git rev-parse --git-common-dir`）对应的项目，bare 布局和一般的仓加手动 worktree 因此是
+#       同一个定义。Root 仍然是工作区，Root 的规则不变。暂不建的原因：现在记在 Root 上的内容（占用登记、
+#       名额、锁、代号、干净检查、HEAD 对比、Job 记录）都只属于一个工作区，Job 编号和 Root 索引已经在本机
+#       状态目录；分支之间的依赖是 git 自己的事实，跨 Root 的 Job 协调是另一项功能。等有使用者时再定存放
+#       位置，届时要满足：不叫 .infra-agent（嵌套检查靠这个名字向上找）；它在所有 Root 之外，各 harness 的
+#       沙箱要单独放行这一个目录，不能放开整个顶层（兄弟工作区都在里面）；只放只追加、写完不改的内容，
+#       可变的共享状态会成为跨版本必须稳定的约定，还要多一把锁。
+# TODO: ~/.local/share/infra-env/ 要不要搬到 ~/.infra/env/：搬的话每个已绑定的代码仓都要重新绑定，
+#       等用户决定（trait/env/runtime/devenv.nix 开头）。
+# TODO: bare 布局的仓怎么用 Env：现在的 `infra env bind` 是按一般的仓设计的，开发环境、配置和缓存跟代码
+#       版本有关，不能直接在 worktree 之间共用（绑定属于项目，缓存属于工作区）。等有 bare 布局的仓需要
+#       Env 时再分析，和下一条一起定。
+# TODO: worktree 删除后 Job 记录丢失：.infra-agent/ 经 info/exclude 忽略，`git worktree remove` 不报错，
+#       连同里面的 spec、issues、证据一起删掉（git 2.56.1 实测），本机登记里留下指向不存在目录的 Job。
+#       bare 布局的 worktree 合并后就删，一般的仓手动加的 worktree 也一样，只有主工作区没有这个问题。
+#       候选做法三个，未定：stop 之后把记录归档到项目范围（它是项目范围的第一个候选使用者）；stop 之后由
+#       用户导出到指定目录，本机登记记下导出路径；Job 存活期间用 `git worktree lock --reason` 挡住误删
+#       （只防误删，不代替归档，不动用户自己加的锁）。
+# TODO: Infra 自己的 worktree 建在主工作区之内（Claude Code 的 .claude/worktrees/），按目录禁止嵌套，它们和
+#       主工作区不能都跑带 Role 的 Job（.infra-agent/ 在 stop 之后也留着）。要不要换 bare 布局、或把
+#       worktree 建到仓外，等用户决定。
+# TODO: 各机器都 switch 过之后删掉下面的一次性搬迁 agentStateMove。
+# TODO: 容器的 container.sh 若肯多透传 INFRA_AGENT_JOB / RUN / ROOT，cc-claude 的启动器就不必照抄它的命令。
+# TODO: 补真实场景的验证：因 API 错误停下（StopFailure）的 attention 只直接调用过 hook 程序；容器账号的
+#       启动器退出时清掉容器里的进程（../account/cc-claude.nix）只单独验过清理逻辑。
+# NOTE: Rex 重启接回后要等 Claude 的输入界面就绪再 send：过早的 send 会把消息留在输入框，要再按一次回车。
 #
-#   第 5b 片交接记录（2026-12-16）  agent-review-2 的 5b 收尾提交为 deacd7b，最终复跑 187 项单测通过。
-#     接手目录为 /home/aor/Infra/.claude/worktrees/agent-review-2。下一片从下行「6 协议与 Role」、
-#     本文件的「修订」「第 6 片的验收场景」和「否掉的做法」入手；按场景先写测试，每步通过后在本地提交。
-#     dgx0014 的临时 Nix 环境保留在 /data/aor/agent-review-5b，入口是该目录的 ./ns；
-#     work/build.out 记录 5b 基线的 activationPackage，work/src 是 8e1095d 的快照。验第 6 片时使用新提交构建。
-#     共享账号实测使用私有临时目录，实体的正式 sharedAccounts 配置见 aor@turbo-ai/default.nix。
-#     上一批测试会话已收尾；下一批真实模型验收先列项目和会话数，等用户同意。switch 由用户执行。
-#     分支只在本地提交。stash 中 12-03 的 hwstat 半成品与受管 Run 无关，继续原样保留。
-#
-#   6 协议与 Role  已实现。规则见正文，验收场景见下。Main Run 以 runs/r1/ 为 Run 目录；运行协议拆成两半并各自送达，
-#                向下的一半写成与 harness 无关、各 harness 各补一段；三个 Role 的说明只留职责；新增 feature；
-#                去掉 Playbook（playbook/、两个 harness 的 Playbook 插件、harness 表的 plugin 字段、
-#                launch.command 里加插件的一段；Codex 的 managed-run hook 插件保留）和 Task（begin、finish、
-#                task.json、tasks.py）；名额（状态在这一代 meta 的 Job 摘要里、锁内检查）、pause、unpause，以及所有
-#                取得占用登记的入口对 Job 状态的复核；show 补全纯查看（树、审阅过期的现场计算），resume 自己
-#                对账；只读不能委派的求值期检查。
-#                同步改：仓库 AGENTS.md 里提到 Playbook 的两处、trait/cli/agent 的动作表和帮助、Codex 的放行
-#                规则（去掉 begin、finish，加上 pause、unpause）。做完之后深度仍是 1：feature 只能直接启动，
-#                orchestrator 的委派权里先不加它
-#                dgx0020 本机：191 项单测通过，Nix 的 checks.x86_64-linux.agentctl 构建通过。
-#                aor@turbo-ai 求值确认两套 harness 都渲染四个 Role、只读 Role 从 Run 目录启动；
-#                隔离的真实 Rex 配假 harness，确认暂停提示送达，重启 server 后接回同一个 Job 且仍是 paused。
-#                Codex 0.174.0 的本地 sandbox 探测：从 src/ 发布 blocked → send → done，两份回报同轮；
-#                从 runs/r1/ 能写审阅笔记，写 Root 被文件系统拒绝。
-#                dgx0020 的真实会话（Claude Code 2.1.337、Codex 0.174.0）：两个 harness 均完成
-#                orchestrator 委派审阅、feature 落 spec.md 并提交和审阅、无委派的 feature 交付、
-#                从 src/ 启动的只读 reviewer 写 runs/r1/ 且被拦截写 Root。Claude 的暂停通知送达，接回后
-#                Job 和会话编号未变且仍暂停。Codex 的 pause / unpause 无确认提示，写的 implementer 从 src/
-#                在原沙箱发布 blocked，经 send 后在同一轮发布 done。实际多 Rex 会话发现 spawn 要显式指定
-#                调用者所在会话，修复见 2b90bf4；修后 Nix agentctl check 的 191 项通过。
-#                补验：审核隔离 Codex 的 4 个 managed-run hook 后，真实 SessionStart 写入 Job 的会话编号，
-#                与 Codex 的 session_meta 和对应会话文件名一致。Lustre 上 dgx0020、dgx0014 通过同一个
-#                起跑信号并发：run 与 run、run 与 unpause 各只有一个成功，另一方收到当前名额持有者。
-#                dgx0014 的 Rex 入口和进程仅供本次验收，结束后清理。
-#   7 委派树     已实现并通过三层验收，orchestrator 可委派 feature。Run 记录 parent 和 delegates，协议编号为 3。
-#                dgx0020：201 项标准库测试。用 aor@turbo-ai activationPackage 的 infra、配套 attention hook、
-#                临时 Git 仓和独立 Rex server 跑假 harness：三层委派、兄弟写互斥、越级 send 拒绝、子树
-#                回报的 HEAD 对比、数量与深度护栏、账号与 harness 限制均通过。两次并发 wait 只消费一次
-#                深层 attention，等待其它直接子 Run 也能收到。Rex 重启接回三层，逐级 send 成功。
-#                手动关中间层后叶子仍挡住兄弟；注入关闭失败时保留占用，重试成功。暂停开窗请求并强制
-#                回收，晚到的窗口也被清掉。
-#                真实 Claude Code 2.1.346：两次日期查询由用户分别确认；r3 提交 e3e34c3，r2 的回报记录
-#                包含该提交。并发 wait 只向一个主层等待者报告权限框，等待另一支时也能收到。
-#                重启后各层的会话恢复，逐级 send 成功；已 exited 的叶子提前接回被拒，上级继续后手动恢复成功。
-#                恢复时要等 Claude 输入界面就绪：一次过早的 send 将消息留在输入框，需要再按一次回车。
-#                对隔离 Rex 注入关窗失败和开窗暂停，对真实回报进程在发布前暂停；重试后仅余主窗口，
-#                无残留占用，迟到的回报未改变 closed 状态。
-#   8 Codex 中间层  已实现，Codex 可承载有委派权的 feature。dgx0020：202 项单测通过。Codex 0.174.0 的真实 sandbox 从 src/ 启动，
-#                仅放行 src/ 与 feature 自己的材料目录：写 Root 失败，叶子持有占用时 done 被拒，
-#                blocked 成功，send 后叶子回报，feature 随后在原沙箱回报 done。
-#                带委派权的回报持本代共享锁，避免与 spawn/send/close 并发；过期占用由控制动作清理。
-#                仓内私有 Nix store 构建了 aor@turbo-ai 的 activationPackage，agentctl check 的 202 项通过。
-#                用该产物的 infra、attention hook 和真实 Rex 配假 harness 验过三层恢复、逐级 send 和回收。
-#                首批三个真实 Codex 0.174.0 会话：两层同时前台 wait；重复写委派、越级 send、提前 done
-#                均被拒。叶子提交 45fbf5f，feature 从 src/ 发布 blocked，收到主层 send 后在同一轮发布
-#                done，两个 Run 的回报都包含该提交。feature 回报后再 spawn、用户直接 send 叶子均被拒。
-#                本机已激活的旧 managed-run hook 将叶子会话编号写入旧布局。
-#                另用私有 store 的 Codex 0.177.3 与配套 hook：三个会话编号都写入本代记录，Rex 选中了
-#                三个受信的恢复命令。r3 的日期查询停在真实权限框，主层 wait r2 返回 r3 和正确的 pane。
-#                用户单次允许 date -u 后重启 Rex：三层的会话编号和 pane 保留，各自 PID 更换，两支占用仍在。
-#                主层 send 唤醒 feature，feature 查看并 send 唤醒叶子；叶子在原对话回复 ready。
-#                另让两个子 Run 退出并对账：叶子提前 resume 被拒；接回 feature 并由主层 send 后，
-#                手动 resume 叶子成功，恢复原会话，状态为 interrupted。再次逐层 send 后，叶子和 feature
-#                均在第 1 轮回报 done。feature 曾为 report 多申请一次提权；取消后在原沙箱发布成功，
-#                Codex 的委派说明现已明确 report 在默认沙箱内执行。
-#                收尾（2026-12-17）：第 8 片实现见 80e17b7。最终 activationPackage 的 harness 表中
-#                Codex 开放委派，cc-claude 仍关闭；已用包内 infra 和真实 Rex 复跑恢复与回收。
-#                验收 Job 已停止，两支占用均释放。部署时由用户 switch，以一并启用匹配的 hook 和规则。
-#   之后         fix、study、watch 这几个流程 Role：内容和方向等用户定；watch 还需要可靠的事件唤醒。
-#                attention 直接通知用户的渠道（桌面通知或 Rex 提示），不依赖 Main Run 正在 wait。
-#                原地换 Role（同一段对话重启后换成流程 Role）：要先实测换掉系统提示之后的行为。
-#                逐个验证并修复各 harness 环境的委派能力，cc-claude 优先（现在它的 Delegated Run 不能委派，
-#                也不能当 Main Run，原因见 ../account/cc-claude.nix）。
-#                spawn 的分屏：要改成按 pane 开和关，并验证关闭、强制清理、重启接回都只作用于目标 pane
-#                （agentctl/rex.py 和 runs.py 的 TODO）。
-#                替用户建 worktree 的显式入口（2026-12-15 定为要做，未排片）：例如 `run --worktree <分支>`，程序
-#                建 worktree 再以它为 Root 启动 Job；不带参数时行为不变，Root 的定义不动。要定的：worktree
-#                放哪（不能在已有的 Root 之内）、谁清理、bare 布局与一般的仓各怎么放
-#                项目范围（2026-12-15 定为暂不建）：Root 之上、同一个代码仓的各个工作区共用的那一层，定义为 git
-#                公共目录（`git rev-parse --git-common-dir`）对应的项目，bare 布局和一般的仓加手动 worktree
-#                因此是同一个定义。Root 仍然是工作区，Root 的规则不变。暂不建的原因：现在记在 Root 上的内容
-#                （占用登记、名额、锁、代号、干净检查、HEAD 对比、Job 记录）都只属于一个工作区，Job 编号和
-#                Root 索引已经在本机状态目录；分支之间的依赖是 git 自己的事实，跨 Root 的 Job 协调是另一项
-#                功能。等有使用者时再定存放位置，届时要满足：不叫 .infra-agent（嵌套检查靠这个名字向上找）；
-#                它在所有 Root 之外，各 harness 的沙箱要单独放行这一个目录，不能放开整个顶层（兄弟工作区都在
-#                里面）；只放只追加、写完不改的内容，可变的共享状态会成为跨版本必须稳定的约定，还要多一把锁
-#   待办         ~/.local/share/infra-env/ 要不要搬到 ~/.infra/env/：搬的话每个已绑定的代码仓都要重新绑定，
-#                等用户决定（trait/env/runtime/devenv.nix 开头）。
-#                bare 布局的仓怎么用 Env：现在的 `infra env bind` 是按一般的仓设计的，开发环境、配置和缓存
-#                跟代码版本有关，不能直接在 worktree 之间共用。等有 bare 布局的仓需要 Env 时再分析。
-#                worktree 删除后 Job 记录丢失：.infra-agent/ 经 info/exclude 忽略，`git worktree remove` 不报错，
-#                连同里面的 spec、issues、证据一起删掉（git 2.56.1 实测），本机登记里留下指向不存在目录的 Job。
-#                取决于 worktree 会不会被删：bare 布局的 worktree 合并后就删，一般的仓手动加的 worktree 也一样，
-#                只有主工作区没有这个问题。候选做法三个，未定：stop 之后把记录归档到项目范围（见「之后」，它是
-#                项目范围的第一个候选使用者）；stop 之后由用户导出到指定目录，本机登记记下导出路径；Job 存活
-#                期间用 `git worktree lock --reason` 挡住误删（只防误删，不代替归档，不动用户自己加的锁）。
-#                上面 bare 布局的 Env 是同一个形状的问题（绑定属于项目，缓存属于工作区），到时一起定
-#                Infra 自己的 worktree 建在主工作区之内（Claude Code 的 .claude/worktrees/），按目录禁止嵌套，
-#                它们和主工作区不能都跑带 Role 的 Job（.infra-agent/ 在 stop 之后也留着）。要不要换 bare 布局、
-#                或把 worktree 建到仓外，等用户决定
-#   收尾         各机器都 switch 过之后删掉下面的一次性搬迁 agentStateMove；容器的 container.sh 若肯多透传
-#                INFRA_AGENT_JOB / RUN / ROOT，cc-claude 的启动器就不必照抄它的命令
-#
-# ── 修订（2026-12-15 定，同日按四轮外部审阅调整；第 6 至 8 片已实现；取舍见上面的「否掉的做法」与「代价」）────────
-#
-# 委派权只由 Role 的 delegates 决定，命令行不能调整。--bare 不带 Role、没有委派权、不注入任何文字。
-# 流程由 Role 组织：流程 Role 就是一个有委派权、说明里写了步骤的 Role，程序不区分它和别的 Role，术语表里
-# 不为它加词。Playbook 和 Task 两个术语删掉；「流程的一次执行」就是流程 Role 的一个 Run：Run 启动即开始，
-# 被委派的以 done / failed 的回报结束，直接启动的以向用户交付结束。任何 Role 都可以用 `run --role` 直接启动，也可以被委派，程序不限制位置。
-#
-# Main Run 和子 Run 同构：第 6 片让直接启动的只读 Role 以 runs/r1/ 为启动目录，与被委派时一样只能写自己的 Run 目录。
-# r1 不按子 Run 处理：没有轮次，不持有占用登记，不计入存活数量的护栏，不走子 Run 的回收。
-# 完成的含义随位置：Main Run 向用户交付，不 report；子 Run 的 done / failed 结束这一轮，blocked 保留这一轮。
-#
-# 运行协议按方向分成两半，各自跟着决定它的东西走：
-#   向下  怎么 spawn / wait / show / send / close；子 Run 还持有占用登记时（running、blocked、interrupted）
-#         自己不改项目文件，写自己的 Run 目录不算；被接回、收到 send 或 unpause 之后先 show 对账自己的
-#         子 Run，把 interrupted 的逐个处理掉再继续；护栏触发时怎么办（见下）。
-#         正文归本 aspect，与 harness 无关：只写「等待并核对结果」，后台通知还是前台阻塞、命令怎么写由各
-#         harness 渲染 Role 时补充（Claude 也补一段，不再是按 Claude 写、别的 harness 覆盖）。两段都按
-#         「delegates 非空」接在 Role 说明之后。
-#   向上  做完必须 report，正文先写结论；回报之后留在原地，收到新指令做完后再次 report；范围不清、需要对方
-#         决定、操作被拒绝而无法继续时按 blocked 回报，不换写法绕过。由程序在 spawn 时写进初始输入，和
-#         Root、Workdir、本 Run 的目录放在一起；run 启动的不带。
-# Role 的说明只写职责，不写「你是 Main Run」「你是 Delegated Run」，也不重复协议。Role 之间不做继承：
-# 要共享的文字定义成 Nix 的值，在各自的 instructions 里引用。
-#
-# Role 集合：
-#   orchestrator  委派权 feature、implementer、reviewer。通用的调度入口：不走流程、又想自由调用各个 Role 时用。
-#   feature       新增。写；委派权 implementer、reviewer。说明是原 playbook/feature/SKILL.md 的步骤去掉 begin 和
-#                 finish，对面一律写成「交给你这件事的一方」：目标不清时能直接对话就问，不能就按向上协议回报
-#                 blocked。目标写进它自己的 Run 目录下的 spec.md（当 Main Run 时就是 runs/r1/），不再一个
-#                 Job 一份。
-#   implementer、reviewer  职责不变，说明里删掉 report、留在原地、被拒绝怎么办这三条（移到向上协议）。
-# 求值期检查：access = "read" 的 Role 的 delegates 必须为空。只读的 Run 在沙箱里做不了 spawn（要写 Root 的
-# 占用登记、本机状态目录，还要连 Rex 的 socket），需要拆分时用 harness 内置的子 agent。能委派的因此一定是
-# 写的 Run，「子 Run 的读写级别不超过父 Run」自动成立。
-#
-# 一个 Root 最多一个执行中的非只读 Job（Task 锁去掉之后，跨 Job 的保护就是这一条）：
-#   非只读    Main Run 的 Role 有写权限。只读 Role 的 Job 和 --bare 不占名额，也不受这条限制。
-#   执行中    既没有 paused 也没有 stopped；Main Run 的进程不在了仍然算。别的主机启动的 Job 同样占名额。
-#   状态      active / paused / stopped 只以这一代 meta 里的 Job 摘要为准，在这一代的锁内检查并写入。本机登记只放
-#             进程号、会话编号这类本机才有意义的东西——hook 和启动都会把它整份重写。只有归属主机能改状态，
-#             别的主机只指出该去哪台机器。run 取得名额之后启动失败，把名额放掉。
-#   检查      run 和 unpause 在名额被占时拒绝，指出是哪个 Job、什么 Role、哪台主机，并给出 pause 和 stop
-#             的命令（别的主机上的指出归属主机）。不占名额的 run 只列出这个 Root 下已有的 Job，照常启动。
-#   pause     用户和该 Job 的 Main Run 都能调用，Main Run 的进程不在时也可以。两个前提，不满足就拒绝，不设
-#             --force：没有 Run 持有占用登记（列出是哪几支挡着，逐支 close）；工作区干净（判据同委派写之前
-#             的检查，提示先提交或 stash）。同时记下各仓的 HEAD。
-#             暂停期间这个 Job 的 spawn 和 send 被拒绝；需要取得占用登记的接回也被拒绝，pane 里留一句
-#             「unpause 之后再 resume」，之后要手动接回或 close 重新委派（Rex 对一条恢复记录只试一次）。
-#             不需要占用的接回照常：回报过的 Run、Main Run 本身，状态不变。
-#             Main Run 自己不改项目文件只靠协议：pause 的输出写明「继续之前不要再改项目文件」，由别处调用
-#             而它的 pane 还活着时把这句话发进去——这不代表它正在执行的命令已经停下。说明随动作送达，所以
-#             没有委派权的写 Role（直接启动的 implementer）也收得到。
-#             paused 不随进程变化：Rex 重启接回之后仍是 paused。
-#   unpause   调用者同 pause，做和 run 相同的名额检查；输出暂停期间各仓 HEAD 的变化并要求先核对。它和 resume
-#             没有先后要求：Main Run 不在时 unpause 只改状态、占上名额；resume 一个 paused 的 Job 把对话接回、
-#             仍是 paused，并提示继续工作前执行 unpause。resume 保持原义（把进程接回来），不兼任取消暂停；
-#             stopped 的拒绝；不带编号而候选不止一个时要求给出编号。
-#   unlock    第 6 片移除 Task 锁后，仍按正文规则清除本代占用登记；名额随 Job 状态保留。归属
-#             主机离线、它的 Job 占着名额时，别的主机放掉名额的办法是整代重置（见「换代」）：不设只放掉
-#             一个 Job 的终态，否则原主机回来后会有两个能写的 Job。
-#   并存      只读的 Job 和执行中的写 Job 并存时，它的审阅标注「期间同一个 Root 有执行中的写 Job」：写的一方
-#             改了文件还没提交时，HEAD 和轮次都看不出来。标注是锁内写下的、不撤销的重叠标记，不从当前状态
-#             现算：只读 Job 启动时已有执行中的写 Job，或者它未 stop 期间有写 Job 执行 run 或 unpause，就
-#             记上——写的一方之后又 pause 了，标注也还在。直接启动的 reviewer（r1 没有轮次）按启动到 stop
-#             这一段算。
-#   范围      这条保证的是受管控制动作的名额，和程序观察到的仓库变化。--bare 默认有写权限却不占名额，和日常
-#             的 claude、codex 一样，它的写入归不到任何 Job。
-# 典型用法：Job1 做到一半，提交或 stash 后 pause → 同一个 Root 里 run 出 Job2 修它依赖的问题 → Job2 stop 或
-# pause → Job1 unpause，按输出核对：HEAD 已被 Job2 推进，此前的审阅标为过期。历史回报不改写，Job1 暂停前的
-# 回报记的仍是当时那一轮的 HEAD 变化。
-# 同时进行的并行开发仍然用各自的 worktree，每个是一个 Root。需要并行的开发仓用 bare 布局（`infra repo clone`）：
-# worktree 是项目目录下的子目录，记录在各自的 .infra-agent/ 里；一般的仓的一份检出同一时间只有一个写的 Job。
-# worktree 的路径不能落在另一个 Root 之内（feat/a 和 feat/b 共用一个普通的父目录不算）：外层只要还留着
-# .infra-agent/，哪怕 Job 都 stop 了，内层也会被嵌套检查拒绝。info/exclude 在 worktree 之间是共用的一份
-# （bare 布局下是 .bare/info/exclude），各自在顶层匹配 /.infra-agent/；锁、HEAD 对比、干净检查都经
-# `git -C` 查询，不要求工作区里的 .git 是目录。
-#
-# 委派是一棵树，根是 Main Run：
-#   互斥      只在同一个父 Run 的子 Run 之间：要么若干读的，要么只有一个写的。一支是否占用看整棵子树：
-#             一个 Run 自己或它的任何后代持有占用登记，这一支就算占用——父 Run 退出之后，它还活着的孩子
-#             仍然挡住冲突的兄弟。父 Run 自己的写入不走登记，只靠向下协议。干净检查沿用。
-#             一个 Run 的回报对它整棵子树负责：记录的 HEAD 变化包含子树里所有提交，要看哪一层改了什么得
-#             逐层 show。Main Run 自己的提交不经过登记，从 HEAD 对比里分不出来。
-#   激活      只有 running 的父 Run 能 spawn 或 send（Main Run 则要求 Job 是 active），在 Root 的锁内复核。
-#             回报过的、blocked、interrupted、exited 的都拒绝：要它继续，由它的上级 send。
-#             所有会取得占用登记的入口都做这个复核，连同 Job 的状态一起：第一次进入 pane、接回 exited 的
-#             Run、新一轮的 send、延迟完成的 spawn。
-#             委派权记在 Run 自己的记录里，和它的提示词在同一时刻取值。
-#   指令      send、close、wait 的对象只能是自己直接委派出来的 Run。用户可以 attach 到任何一层的 pane、
-#             stop --force 终止整个 Job；用户对深层 Run 的 send 同样受「激活」约束。
-#             list 照旧列 Job；show 谁都能看整棵树，不带参数时是调用者所在的 Job。
-#   show      只读记录：不对账、不写任何文件、不开写锁，所以只读的 Run 和别的主机都能用。有效的占用登记、
-#             审阅是否过期都现场算出。能可靠看到归属主机进程时，进程已经不在而尚未对账的 Run 显示为
-#             「进程已不在，尚未对账」；别的主机和容器里显示记录里的状态并注明「存活未核实」。
-#             落盘的对账留给归属主机上的控制动作（spawn、send、wait、close、stop、pause、unpause、resume），
-#             这些动作都检查归属主机；journal 里的事件因此可能晚到下一个控制动作。resume 自己对账，不依赖
-#             先执行 show。
-#   回报      下面还有 Run 持有占用登记时，report done / failed 被拒绝，blocked 允许。带委派权的 Run 回报时
-#             在 Root 的锁内做这个检查并改状态，和「激活」互斥；没有委派权的 Run（只读的 Role、implementer）
-#             没有孩子，回报照旧不拿锁、只写自己的 Run 目录——按 Run 记录里的委派权判断，不按读写权限。
-#   回收      close 一个下面还有活着的子 Run 的 Run：拒绝并列出，--force 才连同子树关掉。强制关闭先在锁内
-#             封住这一支（正在开标签页、接回、投递的都算），再从叶子往上关，核实 Rex 的结果之后才释放占用
-#             登记；某一个关不掉时保留它和祖先的登记，可以重试。pane 确实已经不存在的按已经关掉处理。
-#             登记了但没有窗口编号的不能这样算：可能是没开出来，也可能是请求还在途、或窗口已建而编号没落盘。
-#             等到结果，或者留给可重试的清理，拿到晚到的窗口编号后由它关掉。封锁记在 meta 里：叶子的回报
-#             只发布到它的 Run 目录，消费时在锁内看到封锁就不认，晚到的回报不能让终态复活。
-#   护栏      同时存活 6、累计委派 30 按整个 Job 算，覆盖整棵树；一个 Run 的轮次 5 不变。这三个可以越过：
-#             中间层触发时按 blocked 向上回报，逐层传到 Main Run 由它问用户；同意后用 send 把答复逐层传回
-#             去，由原来那个 Run 带 --over-limit 重试。同意经过几层转述，程序仍然无法验证。
-#             新增深度护栏，默认 3（Main Run 的子 Run 是第 1 层），是硬上限，不接受 --over-limit：Role 之间
-#             谁能委派谁可以成环，不在求值期禁止，碰到深度上限就说明在绕圈。要更深的链改 settings。
-#   attention 状态变化：每一层的 wait 都只对调用者指定的、自己直接委派的 Run 返回。attention：只有 Main Run
-#             的 wait 扫整个 Job 的所有 Run（不管参数列的是谁），以 attention 返回并指出实际的 Run 和 pane；
-#             中间层的 wait 不看标记。「提示过哪一次」原子地记在 Main Run 的 Run 目录，按 Run 和标记出现的
-#             时刻去重，同一个 Main Run 的两个 wait 也只报一次；同一次停顿里 hook 重复触发时保留原来的时刻。
-#             wait 不写子 Run 的 attention.json：它由那个 Run 的 hook 写，程序只在 Run 的状态变化时清掉。
-#             show 始终显示当前的标记。只保证 Main Run 正在 wait 时送达。
-#   环境      Role 能委派不等于这次启动的环境能委派。账号和 harness 各有一个字段声明「它的 Delegated Run
-#             能不能委派」；spawn 一个带委派权的 Role 到声明为否的环境时拒绝并说明。cc-claude 为否（容器里
-#             看不到宿主机的进程，一对账就会把还在跑的孩子记成 exited）；Codex 已通过中间层验收，可以承载有委派权的 Role。当 Main Run 不受这个字段影响。
-#   恢复      自上而下逐层唤醒：Main Run 对账后 send 让中间层继续，中间层按向下协议对账自己的子 Run，再重新
-#             wait。「继续还是关掉」仍由直接上级决定，程序不自动让被打断的 Run 继续。
-#             pane 回来的次序不定。仍持有原占用的 Run 照常接回；已经记为 exited、要重新取得占用的，父 Run
-#             还不是 running 时被拒绝（「激活」），而 Rex 对一条恢复记录只试一次：父层恢复并获准继续之后
-#             手动 resume 它，或者 close 后重新委派。不为了让它自动回来而放松父状态的检查。
-#             中间层 exited 而子树还在：孤儿不由上一层接管，上级对它 close --force 连同子树清理，按需要重新
-#             委派；已经提交的成果留在仓里，从 HEAD 对比里看得到。
-#   布局      每个 Run 一个标签页，名字仍是「Role·票据或简短说明」，不加层级前缀。分屏推迟，见「之后」。
-#
-# 第 5b 片的验收场景（临时仓，前两层为主）：
-#   1. run 之后 Root 下有 lock、current（协议编号、代号）、meta/<代号>/ 里的 Job 摘要和 jobs/<job>/runs/r1/；本机
-#      登记记下代号；Root 登记处有这个 Root。
-#   2. 协议编号相同、改了 Role 提示词的另一份构建 switch 之后：原 Job 照常 show、spawn、resume，resume 用上新的
-#      提示词，不要求重置。
-#   3. 协议编号不同的构建：对这个 Root 的 run、spawn、send、resume、wait、begin、finish、close、stop 都被拒绝并
-#      提示重置；accounts、login 和 --bare 不受影响；hook 回报静默不写；show 给出 current 的内容和材料路径。
-#   4. 重置：预览的内容齐全；确认后 current 指向新一代，旧代目录原样还在；确认期间另一次重置已经发生，这次
-#      作废；受管 Run 内调用被拒绝。用另一个只装了新版本的主机名做一遍（本机没有旧程序，不只是换个主机名）。
-#      建新一代的中途退出：current 仍指向旧代、可用；替换之后退出：新代可用。
-#   5. 接续：重置后 run 给出旧 Job，新 Job 编号不同，Main Run 的初始输入里有旧材料的路径；新的产出写在新目录。
-#   6. 晚到动作：分别停在旧 wait 的两次轮询之间、Rex 已建窗口而编号还没落盘、叶子已写正文还没发布回报、旧
-#      Main Run 的会话 hook 已读本机登记还没写回，这四处；另有三条不拿锁的入口：旧容器里的 report、旧 Claude
-#      settings 引用的 hook、新的 Codex hook 收到旧环境。换代并启动新 Job 之后放行。新一代的 meta、新 Job 的
-#      材料、本机登记都没有被旧代写到；Rex 分开看：新 Job 的窗口没有被碰，旧请求建成的窗口有人收尾。另用
-#      受控夹具在旧的写入开始前删掉它的代目录，再放行 store 的 write、append、locked：代目录没有被重建。
-#   7. 同协议重置之后回到原主机：旧 Job 的 resume（含不带环境变量的旧恢复命令）被拒绝，不会启动新 Job；stop
-#      只清本机登记和 GC root；新 Job 和 Root 的内容不变。连续重置两次之后 show 最早的那个 Job：标明它属于
-#      已失效的一代，当前一代的建立信息另行标出；本机 stop 之后仍能经外层的定位记录找到旧材料。
-#   8. 结构化回报：只读 Run 在沙箱里依次回报 done、failed、blocked，控制端都按本代当轮的回报对账，同一份不消费
-#      两次；上一代留下的回报文件被忽略。写 Run 回报时记下的 HEAD 是回报那一刻的。对账之前第二次 report 被
-#      拒绝；blocked 收到答复之后同一轮再回报成功；发布与 close --force 交错、发布后进程立即消失，结果都确定。
-#   9. 第一次部署：Root 顶层有旧的 task.json 或占用登记时建第一代被拒绝，列出 Job 和主机；用新程序 stop 之后
-#      仍被拒绝，提示写明原因；带 --force 后建成，旧文件内容没有变。用第 5 片留下的真实记录：旧格式的本机登记只能 stop，stop 不碰 Root。
-#  10. Root 的取法：在同一份检出的两个兄弟子目录各 run 一次，得到同一个 Root，记录在检出顶层；Main Run 真实的
-#      cwd、激活目录、恢复上报都是各自的子目录，从别的目录显式 resume 之后同样。Codex 从子目录启动的写子 Run
-#      回报 done 和 blocked 都成功。bare 布局的顶层和 .bare/ 里 run 被拒绝、不留下任何文件，随后两个 worktree
-#      各自 run 成功。不在 git 仓里的目录照旧。
-#  11. 嵌套：先外后内、先内后外都被拒绝，后者用两个主机名共用一个状态目录跑；父子同时第一次启动只有一个成功，
-#      跨节点的锁用两个真实的 Lustre 客户端各跑一次；精确停在「父已登记、.infra-agent/ 还没建」再启动子，
-#      再把父子次序反过来跑一次；两个主机名各有一份同名的私有目录、共用状态目录时，别的主机的登记不被清；第 5 片已在内层留下 Root，第一次用 5b 从外层启动被拒绝
-#      （补录）；中途退出的「建立中」登记不被别的启动者清掉；目录确实删掉的过期登记不挡启动，本机看不到的
-#      挂载不被清掉。Root 在 sharedPaths 之下而状态目录不在时出现提示、照常启动。
-#  12. 编号：两个主机名在同一个 Root 上强制抽到同一个候选编号、同一台机器的两个 Root 也一样，都不撞；Root 下
-#      已有材料目录的编号不会再分出去。两个主机名共用状态目录：默认账号 HOME 和 hook 入口互不覆盖；指定共享账号目录时一次登录供两台主机使用，SQLite 目录独立；各自只核对
-#      本机的存活，list 分清本机和别处；搬迁前已经登录的具名账号搬进 host/<主机名>/ 之后登录仍在、Codex 的
-#      SessionStart 照常回报，要重新审核 hook 时给出提示；B 上 show A 的 Job 不写任何东西，wait 被拒绝，resume 不探测 B 上同号
-#      的进程和 pane；容器里能回报，不对账宿主机的进程。
-#  13. 改了 meta 或回报的格式而没改协议编号：单测失败；blocked → send → done 的行为样例照常通过。
-#
-# 第 6 片的验收场景（临时仓）：
-#   1. `infra agent run`：系统提示里有向下协议和 harness 的补充，`/` 的列表里没有 infra:feature；begin、
-#      finish 已不存在；Root 下已有 runs/r1/，它不计入存活数量，也不挡 pause 和 stop。
-#   2. 它委派 reviewer：初始输入里有向上协议，reviewer 的 Role 说明里没有 report 的规则；它照常 report。
-#   3. `infra agent run --role feature`：按步骤明确目标、把 spec.md 写进 runs/r1/、实现并提交、委派 reviewer、
-#      对账。另跑一次不委派任何子 Run 的：同样落下 spec.md 并向用户交付。再从 src/ 直接启动一次（Codex 也跑）：
-#      它写得到自己的 runs/r1/spec.md——这和子 Run 的 report 是两条不同的写入路径。
-#   4. `infra agent run --bare`：没有任何注入，Root 下没有新目录，spawn 被拒绝。
-#   5. 名额：同一个 Root 里再 run 一个写的 Role 被拒绝，提示里有 pause 和 stop；第一个 pause 之后成功。
-#      第二个执行中时对第一个 unpause 被拒绝，第二个 stop 之后成功。别的主机名下的 Job 同样占名额。
-#      两个 run、或 run 和 unpause 并发：只有一个成功（在目标的共享文件系统上实际跑）。run 取得名额后启动
-#      失败：名额已放掉。一次晚到的会话编号 hook 不会把 paused 改回 active。
-#   6. pause：有持有占用登记的子 Run 时被拒绝并列出是哪几支；工作区不干净时被拒绝；暂停期间 spawn、send
-#      被拒绝；Main Run 自己调用和用户在别处调用都可以，后者在 Main Run 的 pane 里留下说明；Rex 重启后仍是
-#      paused。直接启动的 implementer（没有委派权）被暂停时同样收到说明。
-#   7. Main Run 的进程不在时：pause 一个 active 的 Job 成功；resume 一个 paused 的 Job，对话回来、仍是 paused、
-#      有提示；unpause 只改状态；两者先后都可以。resume 一个 stopped 的 Job 被拒绝。
-#   8. 先让一个写的子 Run 记为 exited，pause，另起一个 Job；这时 Rex 接回那个子 Run：被拒绝，pane 里有说明，
-#      占用登记没有变。已经回报 done 的子 Run 这时接回成功，状态不变。
-#   9. `infra agent run --role reviewer`：在 runs/r1/ 启动，它知道原来的 Workdir，让它写 Root 被沙箱拦下（指令
-#      里写明是验收）；
-#      它可以和一个执行中的写 Job 并存，它的审阅带「期间有执行中的写 Job」的标注。写的 Job 在它工作期间
-#      unpause、改一个已跟踪文件：这时 pause 被拒绝；还原该文件、HEAD 不变，pause 成功，之后才 show：标注仍在。
-#  10. show 纯查看：只读的 Run 里执行成功，Root 下没有任何文件变化；reviewer 回报后立刻看得到；随后两个
-#      控制动作并发对账，journal 里只补一条回报事件。别的主机名下看到的是「存活未核实」。恢复分三种跑：
-#      只连续 show、不 show 直接 resume、先经控制动作落盘再 resume。别的主机上 wait 被拒绝。
-#  11. 给一个只读的 Role 加上 delegates：求值失败并指出是哪个 Role。
-#   Codex 上重跑 1 到 3，确认不带 Playbook 插件之后补充说明仍然生效、managed-run 的 hook 插件还在（会话编号
-#   照常回报）、pause 和 unpause 不弹批准。另验一处现有的隐患：Codex 的 implementer 在 Workdir 是 Root 的
-#   子目录时回报 done 和 blocked 各一次（此前只验过只读的），两次都成功才算通过；不成功就在这一片修。
-#
-# 第 7 片的验收场景（临时仓；先用假的 harness 和验收专用的 Role 表在前两层跑完全部，再用真的 Claude 跑
-# 1、2、3、5、6；都通过之后才把 feature 加进 orchestrator 的委派权）：
-#   1. orchestrator 委派 feature，feature 委派 implementer：implementer 工作期间 feature 再委派写的 Run 被拒绝；
-#      orchestrator 对 implementer 执行 send 被拒绝；show 在两层都能看到整棵树。
-#   2. implementer 还没回报时 feature 执行 report done 被拒绝；implementer 回报 done 之后成功，记录的 HEAD
-#      变化包含 implementer 的提交。这时 implementer 进程还在、没有 close：feature 再 spawn 被拒绝，用户对
-#      implementer 执行 send 也被拒绝，原因是它的父 Run 已经结束这一轮。implementer 自己的回报没有拿 Root 的锁。
-#   3. 让 implementer 停在权限确认框上：orchestrator 的 wait 以 attention 返回并指出它的 pane，feature 的 wait
-#      不返回。两层同时 wait、orchestrator 自己同时开两个 wait，同一次都只报一次；同一次停顿里 hook 重复
-#      触发不会再报；标记清掉后再次出现会再报；orchestrator 在等另一个直接子 Run 时仍然收到。
-#   4. 累计委派的护栏设小：feature 的 spawn 被拒绝，它按 blocked 回报；orchestrator 转告用户，同意后 send
-#      回去，feature 带 --over-limit 重试成功。深度护栏设为 1：feature 的 spawn 被拒绝，带 --over-limit 也拒绝。
-#   5. 重启 Rex，各 Run 仍持有原占用：三层都被接回；orchestrator send 让 feature 继续，feature 对账后 send 让
-#      implementer 继续。另跑一次 implementer 已记为 exited、它的 pane 先于 feature 回来：被拒绝，pane 里有
-#      说明；feature 恢复并获准继续之后手动 resume 它成功。
-#   6. 手动关掉 feature 的标签页：它记为 exited，implementer 仍在；这时 orchestrator 委派一个写的兄弟被拒绝，
-#      close 被拒绝，close --force 从 implementer 起关掉，占用登记释放。分开跑三种情况：Rex 关闭失败（它和
-#      祖先的登记保留，重试成功）、pane 已经不存在、登记了但标签页还没开出来。并发执行 spawn 和
-#      close --force：不会留下没有上级的活 Run，也不会留下没人关的标签页——测试要能停在「Rex 已建窗口、
-#      编号还没落盘」和「叶子的回报已准备、还没发布」两处，后一种发布之后终态没有复活。
-#   7. 把 feature 委派到不支持再委派的账号（cc-claude）或 harness：被拒绝并说明原因。
-#
-# 第 8 片的验收场景（Codex 当 feature，即中间层；通过后把 Codex 的「能不能委派」改成是）：第 7 片的 1、2、5，
-# 外加两层都在前台 wait、深层的权限确认、feature 回报 blocked 之后收到 send、Workdir 不是 Root 时带委派权
-# 的回报（要拿 Root 的锁）。
+# ── 验收 ──────────────────────────────────────────────────────────────────────────────────────
 #
 # 验收分三层，越往后越贵、跑得越少：
 #   1. 标准库 unittest，放 agentctl/tests/，用假的 harness 条目和放在 PATH 最前面的假 rex 脚本；同时挂成
@@ -833,47 +582,6 @@
 #      harness 仍是假的。
 #   3. 真的 Claude 加临时 Root，不碰真实项目。每批开跑前先列出要跑的项目和大约起几个会话，用户同意后才跑。
 # switch 只由用户执行。
-#
-# 第 5 片的验收场景（临时仓；先 switch，Codex 用日常的登录）：
-#   1. `infra agent run --harness codex` 进入 orchestrator 对话；输入 `$` 的列表里有 infra:feature。
-#      另开一个日常的 codex 会话，列表里没有它。
-#   2. 用户选 infra:feature：它执行 begin，再 spawn 一个 reviewer——两条命令都不弹批准、没有因为沙箱失败。
-#   3. 它在前台 wait 到 reviewer 回报，show 对账，把审阅结论告诉用户。
-#   4. 关掉 Main Run 的 pane，用 `infra agent resume` 接回：回到原来的对话，列表里仍有 infra:feature。
-#   5. finish、stop 之后占用登记和 Task 锁都已释放。
-#   顺带覆盖第 4 片没验到的：reviewer 用 Codex 时让它试着写 Root（沙箱应当拦下），以及确认框标记。
-#   要 reviewer 去写 Root，得在指令里写明这是用户授权的沙箱验收，否则它按 Role 说明拒绝。
-#
-# 第 4 片的验收场景（临时仓；Codex 的账号先由用户 `infra agent login` 登录）：
-#   1. `infra agent accounts` 列出各账号，登录过的显示可用。
-#   2. Claude 的 Main Run 委派 `--account <Codex 账号 A>` 的 reviewer：它在新标签页里以 Codex 启动，
-#      `codex login status` 在那个 pane 的环境里显示的是账号 A；只读沙箱生效；它 report 后 show 里有回报。
-#   3. 同时再委派 `--account <Codex 账号 B>` 的 reviewer：两个 Run 并存，各用各的账号，默认登录没有变。
-#   4. 关掉其中一个 pane 再 resume：回到原来的 Codex 对话，账号不变。
-#   5. 委派 `--account cc-claude` 的 implementer：它在容器里启动，提交后用绝对路径的 `infra` 回报；
-#      委派 reviewer 到这个账号、用它启动 Main Run 都被拒绝。
-#
-# 第 3 片的验收场景（临时仓；用单独起的 Rex server，不碰日常的那个）：
-#   1. Main Run 委派一个 reviewer；`rex block call -b <pane> program_resume_records` 里两个 pane 各有一条
-#      trusted 的 `infra agent resume …`，harness 自己的上报不是 chosen。
-#   2. 重启这个 Rex server：两个 pane 都回到原来的对话；show 里 reviewer 是 interrupted、占用登记还在。
-#   3. Main Run 用 send 让它继续，它做完后 report。
-#   4. 让一个 Delegated Run 停在权限确认框上：wait 以 attention 返回并指出 pane，用户回答后标记消失。
-#   5. `infra agent attach <run>` 把焦点切过去；stop 之后 GC root 已删除。
-#
-# 第 2 片的验收场景（临时仓，接在第 1 片的场景之后）：
-#   1. Main Run 有未提交的修改时委派 implementer 被拒绝；提交后委派成功，它出现在新标签页并在 Workdir 启动。
-#   2. implementer 提交后 report，show 列出它移动了哪个仓的 HEAD。
-#   3. 委派 reviewer 审这次提交；Main Run 用 send 把审阅意见发回 implementer，它进入第 2 轮并再次 report。
-#   4. show 把第 3 步的审阅标为过期。
-#
-# 第 1 片的验收场景（临时仓里预置一处有问题的改动）：
-#   1. `infra agent run` 进入 orchestrator 对话。
-#   2. 用户输入 /infra:feature，它执行 begin，再 spawn 一个 reviewer。
-#   3. reviewer 出现在新标签页，审完后 report。
-#   4. Main Run 收到后台通知，show 对账，把审阅结论告诉用户。
-#   5. 关掉 Main Run 的 pane，用 `infra agent resume` 接回，show 的内容与关闭前一致。
-#   6. finish、stop 之后占用登记和 Task 锁都已释放，记录仍在。
 { den, lib, ... }:
 {
   den.aspects.ai.automation.settings = {
@@ -963,8 +671,10 @@
         }
         // lib.optionalAttrs (a.secret != null) { secrets.${how.secretEnv} = a.secret; }
         // lib.optionalAttrs a.login {
-          env = { ${how.home.env} = "{home}"; }
-            // lib.optionalAttrs (limits.sharedAccounts != null) (how.home.sharedEnv or { });
+          env = {
+            ${how.home.env} = "{home}";
+          }
+          // lib.optionalAttrs (limits.sharedAccounts != null) (how.home.sharedEnv or { });
           home = { inherit (how.home) base share proof; };
           inherit (how) login;
         }
@@ -1083,7 +793,11 @@
         {
           home.activation.agentStateMove = lib.hm.dag.entryBetween [ "linkGeneration" ] [ "writeBoundary" ] ''
             run env INFRA_AGENT_STATE=${lib.escapeShellArg config.aor.agent.stateDir} \
-              ${lib.optionalString (limits.sharedAccounts != null) "INFRA_AGENT_SHARED_ACCOUNTS=${lib.escapeShellArg limits.sharedAccounts}"} \
+              ${
+                lib.optionalString (
+                  limits.sharedAccounts != null
+                ) "INFRA_AGENT_SHARED_ACCOUNTS=${lib.escapeShellArg limits.sharedAccounts}"
+              } \
               PYTHONPATH=${package}/lib ${lib.getExe pkgs.python3} -m agentctl.migrate
           '';
         }
