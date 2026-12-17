@@ -28,6 +28,17 @@
     "git.confirmSync": false,
     
     // Plugins
+    // Todo Tree：标记表与 Infra 的 AGENTS.md 第 0 节一致，要求紧跟冒号（和 nvim 的 todo-comments 同一条件）
+    "todo-tree.general.tags": ["TODO", "FIXME", "HACK", "WARN", "NOTE"],
+    "todo-tree.regex.regex": "(//|#|<!--|;|/\\*|--|^|^[ \\t]*(-|\\d+.))\\s*($TAGS):",
+    "todo-tree.highlights.defaultHighlight": { "type": "tag", "gutterIcon": true },
+    "todo-tree.highlights.customHighlight": {
+        "TODO":  { "icon": "check", "foreground": "#89b4fa" },
+        "FIXME": { "icon": "bug",   "foreground": "#f38ba8" },
+        "HACK":  { "icon": "tools", "foreground": "#fab387" },
+        "WARN":  { "icon": "alert", "foreground": "#f9e2af" },
+        "NOTE":  { "icon": "note",  "foreground": "#a6e3a1" }
+    },
     "windowColor.workspaceSettings": {
         "/Users/aor/repos/Infra": {
             "name": "Infra",

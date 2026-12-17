@@ -60,6 +60,7 @@
           openai.codex-audio
 
           # 其他
+          gruntfuggly.todo-tree # 标记表在 settings.json，与 AGENTS.md 第 0 节一致
           ms-ceintl.vscode-language-pack-zh-hans
           takeiteasy.switch-it-easy
         ];
