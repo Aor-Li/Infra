@@ -79,6 +79,7 @@
         ];
         requires = [ "${deployment}/compose.yaml" ];
         main = false;
+        nestedDelegation = false;
         access = [ "write" ];
         note = "你在容器里运行：`infra` 不在 PATH 上，回报时把 `infra` 写成 ${config.home.profileDirectory}/bin/infra。";
       };

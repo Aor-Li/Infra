@@ -54,6 +54,11 @@
                   default = false;
                   description = "登录形态：账号有自己的账号目录，由用户登录，共享目录的节点沿用同一次登录。";
                 };
+                nestedDelegation = lib.mkOption {
+                  type = lib.types.bool;
+                  default = true;
+                  description = "该账号的 Delegated Run 能否再委派。";
+                };
                 launcher = lib.mkOption {
                   type = lib.types.nullOr (lib.types.listOf lib.types.str);
                   default = null;

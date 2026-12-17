@@ -294,6 +294,7 @@
           ];
         };
         attention_grace = 8;
+        nested_delegation = false;
         bare.argv = [
           "codex"
           "--no-daemon"

@@ -9,7 +9,7 @@
 # Run             一次 harness 执行，有编号、状态和自己的 Rex pane。
 # Main Run        由 `infra agent run` 启动的 Run，每个 Job 一个，是用户对话的对象。它是位置，不是角色：
 #                 默认 Role 是 orchestrator，也可以是别的。
-# Delegated Run   由 `infra agent spawn` 启动的 Run，不能再委派。
+# Delegated Run   由 `infra agent spawn` 启动的 Run，上级记在 parent。
 # Job             一次 `infra agent run` 建立的身份，对应一段 Main Run 的对话。不对应专用的 Rex session。
 # Root            带 Role 的 Job 所属的检出顶层；仓外取启动目录，记录放在 <Root>/.infra-agent/。Root 之间不允许嵌套。
 # Workdir         一个 Run 启动所在的目录，可以是 Root 下任意目录。
@@ -21,7 +21,7 @@
 #
 # ── 委派 ──────────────────────────────────────────────────────────────────────────────────────
 #
-# 这一片的委派深度是 1：委派权来自 Role 的 `delegates`，Delegated Run 调用 spawn 被拒绝。
+# 委派权来自 Role 的 `delegates`。Delegated Run 再委派还要求账号和 harness 支持。
 # harness 内置的子 agent 和内置 Workflow 工具默认对所有 Role 可用，短任务不必外部化；Role 的
 # `subagents = false` 关掉它们（Claude 去掉工具，Codex 只能写进说明，见各自的 .nix）。
 # 调用者是谁，由程序在启动 Run 时写入的 Run 编号判断。
@@ -31,6 +31,7 @@
 #   一个 Run 的轮次                      5
 #   一个 Job 的累计委派次数             30    spawn 和每个新的一轮各算一次
 # 触发时 spawn / send 拒绝，要求先向用户说明并取得同意；同意后带 --over-limit 重试，记入 journal。
+# 深度另有硬上限 maxDepth（默认 3，直接子 Run 是第 1 层）。
 # 程序无法验证同意。订阅账号下无法按金额设上限（--max-budget-usd 只对非交互模式有效）。
 #
 # ── 协议与 Role ───────────────────────────────────────────────────────────────────────────────
@@ -45,7 +46,7 @@
 #
 # ── 互斥与工作区 ──────────────────────────────────────────────────────────────────────────────
 #
-# 互斥的单位是 Root。一个 Root 同时要么若干读的 Run，要么只有一个写的 Run；占用登记放
+# 同一父 Run 的子树之间互斥：同时可以有若干读分支或一个写分支。占用登记放
 # 本代的 meta 目录，同一 Root 的同代 Job 共用。running、blocked、interrupted 持有，其余释放。
 # 并行开发用各自的 worktree，每个是一个 Root；程序不创建 worktree。
 #
@@ -395,7 +396,7 @@
 #                与 Codex 的 session_meta 和对应会话文件名一致。Lustre 上 dgx0020、dgx0014 通过同一个
 #                起跑信号并发：run 与 run、run 与 unpause 各只有一个成功，另一方收到当前名额持有者。
 #                dgx0014 的 Rex 入口和进程仅供本次验收，结束后清理。
-#   7 委派树     未开始。Run 记录加上级和委派权；调用者判断从「是不是 Main Run」改为父子；兄弟互斥按子树算；
+#   7 委派树     已接入控制动作，默认 Role 的开放条件见下方验收场景。Run 记录加上级和委派权；调用者判断从「是不是 Main Run」改为父子；兄弟互斥按子树算；
 #                只有 running 的父 Run 能激活孩子；带委派权的 Run 回报时拿 Root 的锁并做子树检查（没有委派权
 #                的回报路径不变）；close 的子树检查，强制关闭先封住这一支、核实 Rex 的结果再释放占用；深度
 #                护栏；show 显示树；attention 只由 Main Run 消费；账号和 harness 的「Delegated Run 能不能
@@ -732,6 +733,11 @@
       default = 6;
       description = "护栏：一个 Job 同时存活的 Delegated Run 数。";
     };
+    maxDepth = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 3;
+      description = "委派深度硬上限，Main Run 的直接子 Run 为第 1 层。";
+    };
     maxRounds = lib.mkOption {
       type = lib.types.ints.positive;
       default = 5;
@@ -794,6 +800,7 @@
         in
         {
           inherit (a) harness about;
+          nested_delegation = a.nestedDelegation;
         }
         // lib.optionalAttrs (a.secret != null) { secrets.${how.secretEnv} = a.secret; }
         // lib.optionalAttrs a.login {
@@ -816,6 +823,7 @@
         limits = {
           live_runs = limits.maxLiveRuns;
           rounds = limits.maxRounds;
+          depth = limits.maxDepth;
           delegations = limits.maxDelegations;
         };
       };
@@ -889,7 +897,8 @@
               interrupted 表示对话已接回，核对进度后用 send 让它继续，或用 close 回收。
             - `infra agent send <Run 编号> "<指令>"` 用于同一票据的返工或回答 blocked。新票据、exited 或上下文
               不可靠时开新的 Run。用完执行 `infra agent close <Run 编号>`。
-            - 护栏触发时先向用户说明并取得同意。同意后带 --over-limit 重试。
+            - 数量护栏触发时，中间层按 blocked 回报，由 Main Run 征求用户同意，再逐层 send 答复。
+              收到同意后由原调用者带 --over-limit 重试。深度上限不能越过。
             - wait 提示另一个 Run 需要用户处理时，指出它的 pane，由用户用 `infra agent attach <Run 编号>` 过去处理。
               权限确认只能由用户回答。用户处理后再次 wait；操作被自动审查拒绝而无法继续时，向用户说明。
             - 暂停后先执行 unpause，再继续改项目文件。核对暂停期间 HEAD 的变化，任务进度和证据写在自己的 Run 目录。

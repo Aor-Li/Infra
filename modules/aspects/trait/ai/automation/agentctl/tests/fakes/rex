@@ -21,6 +21,8 @@ elif argv[:2] == ["window", "new"]:
     save()
     print(json.dumps({"window_id": f"window:w{n}", "block_ids": [f"block:b{n}"]}))
 elif argv[:2] == ["window", "close"]:
+    if argv[2] == os.getenv("FAKE_CLOSE_FAIL"):
+        sys.exit("window close failed")
     for w in argv[2:]:
         blocks["block:b" + w.split(":w")[1]] = "gone"
     save()

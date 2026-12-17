@@ -12,6 +12,7 @@
 #   roles.<Role>.access / delegates  原样来自 Role 的定义
 #   session.reported              true：harness 不能在启动时指定会话编号，new 里没有 {session}；编号由它的
 #                                 hook 在会话建立后回报（见下面的 aor.agent.sessionReport）
+#   nested_delegation             该 harness 的 Delegated Run 能否继续委派，缺省为否。
 #   attention_grace               「停下来等用户」的标记持续多少秒才算数，缺省 0。harness 的 hook 在请求批准的
 #                                 那一刻就触发、随后可能被自动审查放行时用
 #   account                       这个 harness 怎样按进程换账号，账号的定义见 ../account/account.nix：

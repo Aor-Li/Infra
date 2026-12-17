@@ -188,6 +188,7 @@
     in
     {
       aor.agent.launch.claude = {
+        nested_delegation = true;
         session = {
           new = [
             "--session-id"

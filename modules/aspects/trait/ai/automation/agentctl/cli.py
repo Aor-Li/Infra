@@ -144,7 +144,7 @@ def enter_delegated(ctx, job, run):
     record, argv, cwd, env = runs.enter(ctx, job, run)
     jobs.hold(ctx, job)
     if record["status"] == "interrupted":
-        print(f"Run {run} 已接回，记为 interrupted：等 Main Run 用 send 让它继续，或者 close。", flush=True)
+        print(f"Run {run} 已接回，记为 interrupted：等直接委派者用 send 让它继续，或者 close。", flush=True)
     become(ctx, job, run, argv, cwd, target=f"{job['job']}/{run}", env=env)
 
 
@@ -163,7 +163,7 @@ def cmd_resume(ctx, args):
         job, run = lost[0], None
     owned(ctx, job, "resume")
     if not job.get("bare"):
-        runs.reconcile(ctx, job)
+        runs.reconcile(ctx, job, restoring=True)
     if run not in (None, "r1"):
         return enter_delegated(ctx, job, run)
     _, entry = launch.harness_entry(ctx.catalog, job["harness"])
@@ -236,10 +236,11 @@ def cmd_attach(ctx, args):
 
 
 def cmd_close(ctx, args):
-    not_from_delegated(ctx, "close")
     by_job = {}
     for target in args.runs:
         job, run = resolve(ctx, target)
+        if run in (None, "r1"):
+            raise Refused("close 需要 Delegated Run 编号。")
         by_job.setdefault(job["job"], (job, []))[1].append(run)
     for job, run_ids in by_job.values():
         owned(ctx, job, "close", managed=True)
@@ -275,8 +276,7 @@ def cmd_stop(ctx, args):
         if busy and not args.force:
             who = "、".join(f"{r['run']}（{r['role']}，{r['status']}）" for r in busy)
             raise Refused(f"还有没结束的 Delegated Run：{who}。等它们回报，或加 --force 终止它们。")
-        for record in runs.all_of(job):
-            runs.end(job, record, "exited" if record["status"] in runs.HOLDING else "closed")
+        runs.close_branch(job, runs.all_of(job), stopping=True)
         runs.occupancy(job)
         summary["status"] = "stopped"
         store.write(records.manifest_path(job), summary)
@@ -473,19 +473,18 @@ def emit(args, data, text):
 
 
 def delegating_job(ctx):
-    """调用者必须是有委派权的 Main Run。"""
     job = caller_job(ctx)
-    if not ctx.is_main or not job["delegates"]:
-        raise Refused("这个 Run 没有委派权：只有带委派权的 Main Run 能调用这个动作。")
-    owned(ctx, job, "这个动作")
+    owned(ctx, job, "spawn")
+    if not ctx.is_delegated and not job["delegates"]:
+        raise Refused("这个 Run 没有委派权。")
     return job
 
 
 def cmd_spawn(ctx, args):
-    if ctx.is_delegated:
-        raise Refused("Delegated Run 不能再委派：委派只有一层。需要帮手时用 harness 内置的子 agent。")
     job = delegating_job(ctx)
     records.require_active(job)
+    if ctx.is_delegated and not (runs.load(job, ctx.run) or {}).get("delegates"):
+        raise Refused("这个 Delegated Run 没有委派权。")
     runs.reconcile(ctx, job)
     run = runs.spawn(ctx, job, role=args.role, workdir=args.workdir or ctx.cwd,
                      ticket=args.ticket, label=args.label, over_limit=args.over_limit,
@@ -504,7 +503,6 @@ def note_untracked(run):
 
 
 def cmd_send(ctx, args):
-    not_from_delegated(ctx, "send")
     job, run = resolve(ctx, args.run)
     if run is None:
         raise Refused("send 要给出 Run 编号，例如 r2。用 infra agent show 查看。")
@@ -565,7 +563,6 @@ def cmd_report(ctx, args):
 
 
 def cmd_wait(ctx, args):
-    not_from_delegated(ctx, "wait")
     job, _ = resolve(ctx)
     owned(ctx, job, "wait", managed=True)
     result = runs.wait(ctx, job, args.runs, timeout=args.timeout)
@@ -685,7 +682,12 @@ def render_job(v):
     held = "、".join(f"{o['job']}/{o['run']}（{o['access']}）" for o in v["occupancy"])
     lines.append(f"  占用登记：{held or '无'}")
     if v["runs"]:
-        lines.extend("  " + line for r in v["runs"] for line in render_run(r).splitlines())
+        def children(parent, indent):
+            for r in v["runs"]:
+                if r["parent"] == parent:
+                    lines.extend(indent + line for line in render_run(r).splitlines())
+                    children(r["run"], indent + "  ")
+        children("r1", "  ")
     else:
         lines.append("没有 Delegated Run。")
     return "\n".join(lines)

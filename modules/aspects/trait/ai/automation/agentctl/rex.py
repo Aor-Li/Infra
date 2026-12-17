@@ -32,7 +32,9 @@ def pane_state(block):
 
 
 def close_window(window):
-    _rex("window", "close", window)
+    result = _rex("window", "close", window)
+    if result.returncode and not (window in result.stderr and "not found" in result.stderr):
+        raise Refused(f"Rex 未能关闭 {window}：{result.stderr.strip()}")
 
 
 def send(block, text):

@@ -74,7 +74,7 @@ def set_attention(job, run, reason):
     if reason is None:
         path.unlink(missing_ok=True)
     elif path.parent.is_dir():
-        store.write(path, {"reason": reason, "since": time.time()})
+        store.publish(path, {"reason": reason, "since": time.time()})
 
 
 def attention(job, record):
@@ -100,7 +100,7 @@ def with_attention(job, records_of_job):
 def observed_status(ctx, host, record):
     if host != ctx.host or ctx.environ.get("INFRA_AGENT_ELSEWHERE"):
         record["liveness"] = "存活未核实"
-    elif record["status"] == "running" and (record.get("proc") or record.get("block")) and not alive(record):
+    elif not record.get("closing") and record["status"] == "running" and (record.get("proc") or record.get("block")) and not alive(record):
         record.update(status="exited", liveness="进程已不在，尚未对账")
 
 
@@ -132,15 +132,45 @@ def occupancy(job, observe=None):
     return held
 
 
-def _require_free(job, access):
-    """这个 Root 现在能不能再容纳一个 access 的 Run。先于任何记录检查：被拒绝的委派不留痕迹。"""
-    blockers = [o for o in occupancy(job) if access == "write" or o["access"] == "write"]
-    if blockers:
-        who = "、".join(f"{o['job']}/{o['run']}（{o['access']}）" for o in blockers)
-        raise Refused(
-            f"这个 Root 正被占用：{who}。一个 Root 同时要么若干读的 Run，要么只有一个写的 Run。"
-            "等它们回报后再委派，或先 close 掉不再需要的 Run。"
-        )
+def lineage(job, run):
+    """从当前节点到 r1（不含 r1），记录里的 parent 在创建时确定。"""
+    while run != "r1":
+        node = load(job, run)
+        if node is None:
+            raise Refused(f"找不到 Run {run}。")
+        yield node
+        run = node["parent"]
+
+
+def require_child(ctx, job, run):
+    record = load(job, run)
+    if record is None:
+        raise Refused(f"Job {job['job']} 里没有 Run {run}。")
+    if not ctx.is_user and (ctx.job != job["job"] or ctx.run != record["parent"]):
+        raise Refused("只能控制自己直接委派的 Delegated Run。")
+
+
+def require_open(job, run):
+    for node in lineage(job, run):
+        if node.get("closing") or node["status"] == "closed":
+            raise Refused(f"Run {node['run']} 已经关闭或正在关闭。需要新任务时用 spawn。")
+
+
+def require_parent(job, parent):
+    records.require_active(job)
+    require_open(job, parent)
+    if parent != "r1" and load(job, parent)["status"] != "running":
+        raise Refused(f"父 Run {parent} 不是 running，请先由它的上级 send 让它继续。")
+
+
+def _require_free(job, parent, access, own=None):
+    for entry in occupancy(job):
+        if entry["job"] != job["job"]:
+            continue
+        for node in lineage(job, entry["run"]):
+            if node["parent"] == parent and node["run"] != own:
+                if access == "write" or node["access"] == "write":
+                    raise Refused(f"这个分支正被占用：{entry['run']}。等它回报或先 close。")
 
 
 def _acquire(job, run, access):
@@ -174,9 +204,11 @@ def _round(root, access, number, ticket):
 
 
 def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False, harness=None, account=None):
-    if role not in job["delegates"]:
-        allowed = "、".join(job["delegates"]) or "无"
-        raise Refused(f"这个 Run 不能委派 Role {role}。可委派的：{allowed}")
+    parent = ctx.run
+    caller = job if ctx.is_main else load(job, parent)
+    allowed = (caller or {}).get("delegates", [])
+    if role not in allowed:
+        raise Refused(f"这个 Run 不能委派 Role {role}。可委派的：{'、'.join(allowed) or '无'}")
     root = Path(job["root"])
     workdir = Path(workdir).resolve()
     if workdir != root and root not in workdir.parents:
@@ -194,16 +226,24 @@ def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False, harn
     spec = launch.role_entry(entry, role)
     access = spec["access"]
     acct = accounts.check(catalog, account, access=access)
+    if spec["delegates"]:
+        if not entry.get("nested_delegation"):
+            raise Refused(f"harness {harness} 不支持 Delegated Run 再委派，不能承载 Role {role}。")
+        if acct and not acct.get("nested_delegation", True):
+            raise Refused(f"账号 {account} 的运行环境不支持再委派，不能承载 Role {role}。")
     accounts.environment(ctx, account, acct)  # 账号不可用就不委派
     # 激活失败就不委派；前缀在 enter 里重新取
     devenv, _ = launch.activation(ctx, workdir, elsewhere=_elsewhere(acct))
 
     with generation.locked(job):
-        records.require_active(job)
+        require_parent(job, parent)
+        depth = 1 + sum(1 for _ in lineage(job, parent))
+        if depth > catalog.get("limits", {}).get("depth", 3):
+            raise Refused("达到委派深度硬上限，不能通过 --over-limit 越过。")
         m = records.manifest(job)
         live = sum(r["status"] not in ENDED for r in all_of(job))
         over = guards.check(ctx, m, live=live, over_limit=over_limit)
-        _require_free(job, access)
+        _require_free(job, parent, access)
         first = _round(root, access, 1, ticket)
 
         run = f"r{m.get('next_run', 2)}"
@@ -216,6 +256,7 @@ def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False, harn
         meta_run(job, run).mkdir()
         session = launch.new_session(entry)
         record = {
+            "parent": parent, "delegates": spec["delegates"], "opening": True,
             "run": run, "job": job["job"], "role": role, "access": access,
             "harness": harness, "account": account,
             "status": "running", "round": 1, "workdir": str(workdir), "session": session,
@@ -247,20 +288,29 @@ def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False, harn
     except Refused as e:
         # 记录和占用登记已经写下而标签页没开出来：没有 pane 也没有进程，对账永远看不出它已经不在。
         with generation.locked(job):
-            record["status"] = "exited"
+            record = load(job, run)
+            record.update(status="exited", opening=False)
             save(job, record)
             records.journal(job, "run-exited", run=run, reason="标签页没有开出来")
             occupancy(job)
         raise Refused(f"{e}\n这次委派记为 {run}（exited），占用登记已释放；排除原因后重新 spawn。")
+    registered = False
     try:
         with generation.locked(job):
-            records.require_active(job)
-            record = load(job, run)  # 标签页里的进程可能已经登记了自己
-            record.setdefault("window", window)
-            record.setdefault("block", block)
+            record = load(job, run)
+            record.update(opening=False, window=window, block=block)
             save(job, record)
+            registered = True
+            try:
+                require_open(job, run)
+                require_parent(job, parent)
+            except Refused:
+                close_branch(job, subtree(job, run))
+                occupancy(job)
+                raise
     except (Refused, FileNotFoundError):
-        rex.close_window(window)
+        if not registered:
+            rex.close_window(window)
         raise
     records.journal(job, "run-spawned", run=run, role=role, access=access)
     if over:
@@ -284,6 +334,7 @@ def enter(ctx, job, run):
             raise Refused(f"Job {job['job']} 里没有 Run {run}。")
         if record["status"] == "closed":
             raise Refused(f"Run {run} 已经 close，不能接回。需要继续时用 spawn 开一个新的 Run。")
+        require_open(job, run)
         state = records.status(job)
         if state == "stopped":
             records.require_active(job)
@@ -301,8 +352,10 @@ def enter(ctx, job, run):
         acct = accounts.check(catalog, name, access=record["access"])
         env = accounts.environment(ctx, name, acct)
         record["devenv"], wrap = launch.activation(ctx, record["workdir"], elsewhere=_elsewhere(acct))
+        if (first and before == "running") or before == "exited":
+            require_parent(job, record["parent"])
         if before == "exited":
-            _require_free(job, record["access"])
+            _require_free(job, record["parent"], record["access"], run)
             record["status"] = "running" if first else "interrupted"
         elif not first and before in ("running", "interrupted"):
             record["status"] = "interrupted"
@@ -334,6 +387,7 @@ def send(ctx, job, run, message, over_limit=False):
     """把指令发给一个已经回报过的 Run。对 done / failed 是新的一轮：重新取占用登记、重新做干净检查
     和 HEAD 记录，轮次加一。对 blocked / interrupted 是答复，仍在原来那一轮、占用登记一直持有。
     两种情况它都回到 running，必须再次 report。"""
+    require_child(ctx, job, run)
     reconcile(ctx, job)
     root = job["root"]
     with generation.locked(job):
@@ -341,6 +395,8 @@ def send(ctx, job, run, message, over_limit=False):
         record = load(job, run)
         if record is None:
             raise Refused(f"Job {job['job']} 里没有 Run {run}。")
+        require_open(job, run)
+        require_parent(job, record["parent"])
         before = record["status"]
         if before == "running":
             raise Refused(
@@ -356,7 +412,7 @@ def send(ctx, job, run, message, over_limit=False):
         if new_round:
             m = records.manifest(job)
             over = guards.check(ctx, m, round=record["round"], over_limit=over_limit)
-            _require_free(job, record["access"])
+            _require_free(job, record["parent"], record["access"], run)
             record["rounds"].append(_round(root, record["access"], record["round"] + 1, message))
             guards.count(m)
             store.write(records.manifest_path(job), m)
@@ -368,11 +424,10 @@ def send(ctx, job, run, message, over_limit=False):
         if new_round:
             _acquire(job, run, record["access"])
 
-    head = (f"Main Run 发来第 {record['round']} 轮的指令" if new_round else "Main Run 的答复")
-    try:
-        rex.send(record["block"], f"{head}，做完后再次执行 infra agent report：\n\n{message}")
-    except Refused:
-        with generation.locked(job):
+        head = (f"委派者发来第 {record['round']} 轮的指令" if new_round else "委派者的答复")
+        try:
+            rex.send(record["block"], f"{head}，做完后再次执行 infra agent report：\n\n{message}")
+        except Refused:
             latest = load(job, run)
             if latest["status"] == "running" and latest["publication"] == record["publication"]:
                 if new_round:
@@ -381,7 +436,7 @@ def send(ctx, job, run, message, over_limit=False):
                 record["status"] = before
                 save(job, record)
                 occupancy(job)
-        raise
+            raise
     records.journal(job, "run-sent", run=run, round=record["round"], new_round=new_round)
     if over:
         records.journal(job, "over-limit", run=run, action="send", guards=over)
@@ -390,11 +445,28 @@ def send(ctx, job, run, message, over_limit=False):
 
 def report(job, run, verdict, body):
     """Delegated Run 回报这一轮的结果。只写它自己的 Run 目录（见本文件开头）。"""
+    record = load(job, run)
+    if record and record["delegates"]:
+        with generation.locked(job):
+            require_open(job, run)
+            if verdict != "blocked":
+                for child in occupancy(job):
+                    if child["job"] != job["job"] or child["run"] == run:
+                        continue
+                    if any(n["run"] == run for n in lineage(job, child["run"])):
+                        raise Refused(f"子 Run {child['run']} 仍持有占用登记。")
+            return _publish_report(job, run, verdict, body)
+    return _publish_report(job, run, verdict, body)
+
+
+def _publish_report(job, run, verdict, body):
     root, job_id = job["root"], job["job"]
     rdir = run_dir(job, run)
     record = load(job, run)
     if record is None:
         raise Refused(f"找不到 Run {job_id}/{run} 的记录：{rdir}")
+    if record.get("closing"):
+        raise Refused(f"Run {run} 正在关闭。")
     if record["status"] != "running":
         raise Refused(
             f"Run {run} 当前是 {record['status']}，不在 running，不能回报。"
@@ -424,7 +496,7 @@ def report(job, run, verdict, body):
 
 
 def overlay(job, record):
-    if record and record["status"] == "running":
+    if record and not record.get("closing") and record["status"] == "running":
         path = run_dir(job, record["run"]) / f"report-{record['publication']}.json"
         entry = store.read(path)
         if entry and (entry["generation"], entry["job"], entry["run"], entry["round"]) == (
@@ -434,7 +506,7 @@ def overlay(job, record):
     return record
 
 
-def reconcile(ctx, job):
+def reconcile(ctx, job, *, restoring=False):
     """沙箱之外的动作在读记录前先对账：进程消失而没有回报的 Run 记为 exited，
     只读 Run 自己写下的回报补记进 journal，失效的占用登记清掉。"""
     if job["host"] != ctx.host or ctx.environ.get("INFRA_AGENT_ELSEWHERE"):
@@ -446,8 +518,11 @@ def reconcile(ctx, job):
         seen = m.setdefault("journaled_reports", {})
         for record in all_of(job):
             run = record["run"]
-            if record["status"] == "running" and (record.get("block") or record.get("proc")):
+            if not record.get("closing") and record["status"] == "running" and (record.get("block") or record.get("proc")):
                 if not alive(record):
+                    if restoring and record.get("block") and rex.pane_state(record["block"]) == "alive":
+                        # Rex 正在原 pane 里逐层恢复，保留尚未确认退出的原占用。
+                        continue
                     record = load(job, run)  # 可能刚好在这一刻回报了
                     if record["status"] == "running":
                         record["status"] = "exited"
@@ -466,10 +541,8 @@ def reconcile(ctx, job):
 def wait(ctx, job, run_ids, timeout=None):
     """阻塞到任一指定的 Run 离开 running、或者停下来等用户（attention），或超时。
     返回值只是提示，以 show 的记录为准。同一次 attention 只提示一次，再 wait 就继续等它的结果。"""
-    known = {r["run"] for r in all_of(job)}
-    missing = [r for r in run_ids if r not in known]
-    if missing:
-        raise Refused(f"这个 Job 里没有 Run {'、'.join(missing)}。已有的：{'、'.join(sorted(known)) or '无'}")
+    for run in run_ids:
+        require_child(ctx, job, run)
     poll = float(ctx.environ.get("INFRA_AGENT_POLL", "2"))
     deadline = None if timeout is None else time.monotonic() + timeout
     # 有的 harness 在请求批准的那一刻就触发 hook，随后可能由自动审查放行：等它持续一段时间再算数。
@@ -483,11 +556,11 @@ def wait(ctx, job, run_ids, timeout=None):
         ]
         waiting = []
         for r in all_of(job):
-            found = attention(job, r) if r["run"] in run_ids else None
-            if found and not found.get("told") and time.time() - found["since"] >= grace(r):
-                waiting.append({"run": r["run"], **found})
-                path = _attention_path(meta_run(job, r["run"]))
-                store.write(path, {"reason": found["reason"], "since": found["since"], "told": True})
+            found = attention(job, r) if ctx.is_main else None
+            if found and time.time() - found["since"] >= grace(r):
+                path = run_dir(job, "r1") / f"attention-{r['run']}-{found['since']}.json"
+                if store.publish(path, found):
+                    waiting.append({"run": r["run"], **found})
         if changed or waiting:
             return {"changed": changed, "attention": waiting, "timeout": False}
         if deadline is not None and time.monotonic() >= deadline:
@@ -534,31 +607,52 @@ def holding(job):
     return [r for r in all_of(job) if r["status"] in HOLDING]
 
 
+def subtree(job, run):
+    for node in all_of(job):
+        if node["status"] != "closed" and any(n["run"] == run for n in lineage(job, node["run"])):
+            yield node
+
+
 def close(ctx, job, run_ids, force=False):
     """关闭 Delegated Run 的 pane。关闭后它的对话上下文不能再续上。"""
+    for run in run_ids:
+        require_child(ctx, job, run)
     reconcile(ctx, job)
     with generation.locked(job):
-        targets = []
+        targets = {}
         for run in run_ids:
-            record = load(job, run)
-            if record is None:
-                raise Refused(f"Job {job['job']} 里没有 Run {run}。")
-            if record["status"] == "running" and not force:
-                raise Refused(
-                    f"Run {run} 还在 running。等它回报，或加 --force 终止它（它这一轮的工作不会有回报）。"
-                )
-            targets.append(record)
-        for record in targets:
-            end(job, record, "closed")
+            for node in subtree(job, run):
+                if not force and (node["status"] == "running" or
+                                  (node["run"] != run and node["status"] != "exited")):
+                    raise Refused(f"Run {node['run']}（{node['status']}）仍在，使用 --force 关闭。")
+                targets[node["run"]] = node
+        close_branch(job, targets.values())
         occupancy(job)
+
+
+def close_branch(job, nodes, *, stopping=False):
+    nodes = list(nodes)
+    for node in nodes:
+        node["closing"] = True
+        save(job, node)
+    # 编号单调递增，子 Run 总在其父 Run 之后创建。
+    for node in sorted(nodes, key=lambda r: int(r["run"][1:]), reverse=True):
+        status = "exited" if stopping and node["status"] in HOLDING else "closed"
+        end(job, node, status)
 
 
 def end(job, record, status):
     if record["status"] == "closed":
         return
     # TODO: 这里关的是整个标签页。支持分屏之后要改成只关这个 Run 的 pane，否则会连同父 Run 一起关掉。
+    if record.get("opening") and not record.get("window"):
+        raise Refused(f"Run {record['run']} 的标签页还在创建，稍后重试。")
     if record.get("window"):
-        rex.close_window(record["window"])
+        try:
+            rex.close_window(record["window"])
+        except Refused:
+            if not record.get("block") or rex.pane_state(record["block"]) != "gone":
+                raise
     record["status"] = status
     save(job, record)
     records.journal(job, f"run-{status}", run=record["run"])

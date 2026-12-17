@@ -8,7 +8,7 @@ from pathlib import Path
 from . import store
 from .context import Refused
 
-PROTOCOL = 2
+PROTOCOL = 3
 
 
 def current(root):

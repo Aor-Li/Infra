@@ -6,7 +6,7 @@
 # 动作按调用者分三组。调用者由程序在启动 Run 时写进环境的 Run 编号判断；这是防误操作，不是安全边界。
 #   用户            run  resume  list  show  attach  stop  reset  unlock  accounts  login    （accounts 谁都可以调用）
 #   Main Run        pause  unpause  spawn  wait  send  close    （用户本人也可调用 pause、unpause、wait、send、close）
-#   Delegated Run   report
+#   Delegated Run   report；有委派权的还可 spawn，wait / send / close 只操作直接子 Run
 #
 # run 和 resume 标了 stay：`infra` 进程留在原地当 harness 的父进程。Rex server 重启后靠
 # `infra agent resume <编号>` 把 Run 接回来，而它只信任「上报者就是这条命令启动的程序」的记录——
