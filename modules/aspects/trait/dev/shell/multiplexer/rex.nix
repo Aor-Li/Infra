@@ -6,10 +6,15 @@
 #   - Linux：services.rex 以 systemd user service 跑个人 server（per-user，不需要 root），
 #     socket 在 $XDG_RUNTIME_DIR/rex/server.sock。要在登出后继续运行需 `loginctl enable-linger`。
 #
-# 远程访问不用 Tailscale / 匿名 TCP，而是 SSH 隧道：把远端的 unix socket 转发到 Mac 的
+# 连入 Linux 上的 server 不用 Tailscale / 匿名 TCP，而是 SSH 隧道：把远端的 unix socket 转发到 Mac 的
 # 127.0.0.1:<port>。sshd 以你的账号连上那个 socket，Rex 按 unix 对端 uid 认人（`rex server
 # status` 显示 `uid … over unix`），所以鉴权就是 SSH 本身，远端不需要任何额外监听。
 # 本机端口只绑 127.0.0.1，Mac 上的其他账号理论上能连，单用户 Mac 可以接受。
+#
+# 反过来连入 Mac 上的 server 走 Rex 内置的 Tailscale 节点：Mac 不开 sshd，隧道无处可搭。
+# `rex server tailscale on --hostname rex-<主机名>` 让 server 以独立节点加入 tailnet，只放行节点 owner；
+# 其他机器 `rex hosts add` 这个节点即可。它是 Rex.app 所管 server 的运行时状态（节点身份存在 server
+# 的状态目录里），这里无法声明；被连入的 Mac 还要在实体上打开 system.power.sleep.neverSleep。
 { inputs, lib, ... }:
 {
   flake-file.inputs = {
