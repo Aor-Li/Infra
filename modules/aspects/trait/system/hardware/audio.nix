@@ -1,4 +1,4 @@
-# 关掉它你会失去：声音——PipeWire 音频服务及其 PulseAudio / ALSA 兼容层，音量控制与媒体播放都没有输出。
+# 提供：声音——PipeWire 音频服务及其 PulseAudio / ALSA 兼容层，供音量控制与媒体播放输出。
 #
 # 不在 hardware.nix 的 includes 里：system 是全体基线，而声音不是所有机器都需要，由 entity 显式 include。
 {

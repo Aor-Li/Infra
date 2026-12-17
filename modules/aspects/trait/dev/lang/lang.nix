@@ -1,4 +1,4 @@
-# 关掉它你会失去：所有语言与工具链的常驻工具（Global Toolchain）。
+# 提供：所有语言与工具链的常驻工具（Global Toolchain）。
 #
 # 一个语言或工具链一个叶子。Global Toolchain 指 home 层常驻的开发工具集合，不随目录变化；
 # 它不是 Env。同一个叶子可以另有按需的一面（devenv class），被 Project include 时才生效，

@@ -1,4 +1,4 @@
-# 关掉它你会失去：Env 里锁定版本的 nvcc / CUDA 头文件，以及 nix 环境里对宿主机 GPU 驱动的访问。
+# 提供：Env 里锁定版本的 nvcc / CUDA 头文件，以及 nix 环境里对宿主机 GPU 驱动的访问。
 #
 # 只有按需的一面（devenv class），没有常驻的一面；选项在 aor.env.cuda。
 #

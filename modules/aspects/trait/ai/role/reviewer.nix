@@ -1,4 +1,4 @@
-# 关掉它你会失去：reviewer——只读的审阅 Role，由 Main Run 委派，审完后回报结论。
+# 提供：reviewer——只读的审阅 Role，由 Main Run 委派，审完后回报结论。
 {
   den.aspects.ai.role.reviewer.homeManager.aor.agent.roles.reviewer = {
     about = "只读审阅：检查改动并回报结论";

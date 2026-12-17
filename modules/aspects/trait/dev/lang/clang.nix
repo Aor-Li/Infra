@@ -1,4 +1,4 @@
-# 关掉它你会失去：C/C++ 工具链——常驻的 clang / gcc / 调试器，以及 Env 里锁定版本的编译器与 clangd。
+# 提供：C/C++ 工具链——常驻的 clang / gcc / 调试器，以及 Env 里锁定版本的编译器与 clangd。
 #
 # 同一个能力的两面：
 #   homeManager  Global Toolchain：home 层常驻，不随目录变化，跟随机器的 nixpkgs。

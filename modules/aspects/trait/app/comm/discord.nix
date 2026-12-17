@@ -1,4 +1,4 @@
-# 关掉它你会失去：Discord。
+# 提供：Discord。
 {
   den.aspects.app.comm.discord.darwin = {
     homebrew.casks = [ "discord" ];

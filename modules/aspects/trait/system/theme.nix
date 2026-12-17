@@ -1,5 +1,5 @@
-# 关掉它你会失去：所有程序统一的配色与字体（stylix 按同一份 base16 方案生成 ghostty / tmux /
-# starship / jankyborders / gtk … 的主题），各程序退回自己的默认外观。
+# 提供：所有程序统一的配色与字体（stylix 按同一份 base16 方案生成 ghostty / tmux /
+# starship / jankyborders / gtk … 的主题）。
 #
 # 和 fonts.nix 一样是终端与桌面共享的资源，所以在 system 而非 desktop。stylix 默认
 # autoEnable：凡是装了且 stylix 有 target 的程序都会被接管，各 trait 里不要再手写配色；

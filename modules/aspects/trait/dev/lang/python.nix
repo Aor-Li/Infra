@@ -1,4 +1,4 @@
-# 关掉它你会失去：Python——常驻的解释器与 uv，以及 Env 里锁定版本的 Python 和按锁文件同步的 venv。
+# 提供：Python——常驻的解释器与 uv，以及 Env 里锁定版本的 Python 和按锁文件同步的 venv。
 #
 # 两面的关系见 clang.nix 开头。devenv 一面包装 devenv 内置的 languages.python：解释器来自
 # nixpkgs 的 python3XX，包一律由 uv 按 `project` 目录里的 pyproject.toml + uv.lock 同步进

@@ -1,4 +1,4 @@
-# 关掉它你会失去：开机后的图形登录界面（greetd + DMS greeter），只能在 tty 登录后手动执行 `niri-session`。
+# 提供：开机后的图形登录界面（greetd + DMS greeter），登录后直接进入 niri 会话。
 { lib, ... }:
 {
   den.aspects.desktop.session.display-manager = {

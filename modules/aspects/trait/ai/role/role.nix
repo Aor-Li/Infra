@@ -1,4 +1,4 @@
-# 关掉它你会失去：Role——与 harness 无关的职责定义，`infra agent` 按它启动 agent。
+# 提供：Role——与 harness 无关的职责定义，`infra agent` 按它启动 agent。
 #
 # 问：哪个 Role？一个 Role 一个叶子。
 #

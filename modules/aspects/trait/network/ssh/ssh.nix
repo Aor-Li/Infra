@@ -1,4 +1,4 @@
-# 关掉它你会失去：声明式 SSH 客户端配置，以及 NixOS 上按角色启用的 sshd 基础配置。
+# 提供：声明式 SSH 客户端配置，以及 NixOS 上按角色启用的 sshd 基础配置。
 { den, lib, ... }:
 {
   den.aspects.network.ssh = {

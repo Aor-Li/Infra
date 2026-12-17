@@ -1,4 +1,4 @@
-# 关掉它你会失去：caam——Claude / Codex / Gemini 等 agent CLI 的多账号保存与秒切。
+# 提供：caam——Claude / Codex / Gemini 等 agent CLI 的多账号保存与秒切。
 #
 # 上游不在 nixpkgs / llm-agents.nix 里，这里从源码打包。
 # 注意 LICENSE 是「MIT + OpenAI/Anthropic rider」，不是纯 MIT。

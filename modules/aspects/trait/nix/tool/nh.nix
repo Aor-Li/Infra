@@ -1,4 +1,4 @@
-# 关掉它你会失去：nh（带 diff 的 switch、定期清理旧世代）。
+# 提供：nh（带 diff 的 switch、定期清理旧世代）。
 #
 # switch 不带参数：按产出这份 home 的配置自己的名字设置 nh 的变量，`nh os switch` /
 # `nh darwin switch` / `nh home switch` 在任何机器上都不用写 flake 路径与配置名。只设本机

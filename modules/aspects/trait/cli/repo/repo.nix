@@ -1,5 +1,5 @@
-# 关掉它你会失去：`infra repo`——查看本机托管仓的漂移、显式同步常驻仓、补齐缺失的常驻仓，以及按 bare
-# 布局克隆远程仓。常驻仓本身不受影响：成员、路径、deploy key 与补齐程序属于 trait/repo（术语也在那里）。
+# 提供：`infra repo`——查看本机托管仓的漂移、显式同步常驻仓、补齐缺失的常驻仓，以及按 bare
+# 布局克隆远程仓。常驻仓的成员、路径、deploy key 与补齐程序属于 trait/repo（术语也在那里）。
 #
 # 两类动作：
 #   status / sync / ensure / add / remove   作用于托管仓，需要本机有托管仓的控制接口（aor.control.repo），

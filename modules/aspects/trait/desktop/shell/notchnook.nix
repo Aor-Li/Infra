@@ -1,4 +1,4 @@
-# 关掉它你会失去：macOS 刘海处的 NotchNook 灵动岛（正在播放、日历、文件托盘、通知卡片等）。
+# 提供：macOS 刘海处的 NotchNook 灵动岛（正在播放、日历、文件托盘、通知卡片等）。
 #
 # Homebrew 与 nixpkgs 都没有 NotchNook，这里自己打包 Pro 版。官网的下载链接不带版本号，内容会
 # 随发布变化，不能拿来锁 hash；Sparkle appcast 里每个 build 都有固定地址的 zip（旧 build 也保留），

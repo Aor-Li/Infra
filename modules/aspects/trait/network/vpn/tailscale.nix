@@ -1,4 +1,4 @@
-# 关掉它你会失去：通过 Tailscale 私有网络访问其他设备的能力。
+# 提供：通过 Tailscale 私有网络访问其他设备的能力。
 #
 # 由需要它的 host 显式 include，不进基线；standalone home 不安装。
 #

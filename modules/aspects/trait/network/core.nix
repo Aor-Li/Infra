@@ -1,4 +1,4 @@
-# 关掉它你会失去：NetworkManager——Wi-Fi / 有线的联网与自动重连（nmcli / nmtui）。
+# 提供：NetworkManager——Wi-Fi / 有线的联网与自动重连（nmcli / nmtui）。
 { lib, ... }:
 {
   den.aspects.network.core = {

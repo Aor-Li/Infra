@@ -1,4 +1,4 @@
-# 关掉它你会失去：glab（GitLab 命令行）。
+# 提供：glab（GitLab 命令行）。
 {
   den.aspects.dev.vcs.glab = {
     homeManager =

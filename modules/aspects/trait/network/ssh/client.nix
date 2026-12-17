@@ -1,4 +1,4 @@
-# 关掉它你会失去：Home Manager 管理的 SSH 客户端配置，以及首次切换时对手写配置的备份。
+# 提供：Home Manager 管理的 SSH 客户端配置，以及首次切换时对手写配置的备份。
 # 目标由 entity 的 provides.ssh 显式接入，不再全局读取 config.local / config.d/*。
 {
   den.aspects.network.ssh.client.homeManager =

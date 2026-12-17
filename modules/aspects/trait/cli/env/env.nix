@@ -1,5 +1,5 @@
-# 关掉它你会失去：`infra env`——把代码仓绑定到 Project 的命令行入口。
-# 进入 Env 的能力本身不受影响：devenv、目录 hook 与绑定程序属于 trait/env。
+# 提供：`infra env`——把代码仓绑定到 Project 的命令行入口。
+# 进入 Env 的能力本身（devenv、目录 hook 与绑定程序）属于 trait/env。
 #
 # 领域叫 env 而不是 devenv：跟随仓库的术语（Env / Project / 绑定，见 trait/env/env.nix），
 # 不绑定在实现它的工具上。

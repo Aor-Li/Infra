@@ -1,4 +1,4 @@
-# 关掉它你会失去：受管 Run——`infra agent` 背后的程序 agentctl、Playbook 与运行协议。
+# 提供：受管 Run——`infra agent` 背后的程序 agentctl、Playbook 与运行协议。
 #
 # 状态：第 1 片（只读贯通）到第 5 片（Codex 当 Main Run）已实现并验收；其余按文末的分片进行。为什么这样设计、否掉了哪些方案见 docs/adr/0003-managed-agent-execution.md。
 #

@@ -1,4 +1,4 @@
-# 关掉它你会失去：OpenCode CLI 本体与桌面客户端。
+# 提供：OpenCode CLI 本体与桌面客户端。
 { inputs, ... }:
 {
   den.aspects.ai.harness.opencode.darwin = {

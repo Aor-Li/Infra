@@ -1,5 +1,5 @@
-# 关掉它你会失去：`infra entity`——把一个 entity 部署到一台新机器上的流程，以及它的 flake 应用入口
-# `nix run github:Aor-Li/Infra#deploy`。已部署的机器不受影响。
+# 提供：`infra entity`——把一个 entity 部署到一台新机器上的流程，以及它的 flake 应用入口
+# `nix run github:Aor-Li/Infra#deploy`。
 #
 # 领域叫 entity：被部署的对象在本仓术语里就是 entity（host 或 standalone home），standalone home 不是
 # host，所以不叫 host。不依赖其他 trait 的能力，流程程序与发起端动作都住在这里。

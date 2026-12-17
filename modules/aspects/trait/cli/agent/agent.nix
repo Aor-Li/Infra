@@ -1,4 +1,4 @@
-# 关掉它你会失去：`infra agent`——受管 Run 的命令行入口。
+# 提供：`infra agent`——受管 Run 的命令行入口。
 #
 # 可用条件：本机有受管 Run 的控制接口（aor.control.automation）。这里只有转调：各动作的实现在
 # trait/ai/automation 的 agentctl 里，术语与规则见 trait/ai/automation/automation.nix。

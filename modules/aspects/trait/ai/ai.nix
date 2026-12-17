@@ -1,4 +1,4 @@
-# 关掉它你会失去：所有 AI 能力——agent 程序本体、账号切换、Role，以及按 Role 启动和委派 agent 的受管 Run。
+# 提供：所有 AI 能力——agent 程序本体、账号切换、Role，以及按 Role 启动和委派 agent 的受管 Run。
 #
 # 问：AI 能力的哪一部分？
 #   harness/  agent 程序本体，一个 harness 一个叶子

@@ -10,6 +10,17 @@
 # ② 的路径与 ① 逐段一致，因为 _lib/tree.nix 把整棵 aspect 树按同样的路径镜像成了
 # 选项树。加一个 setting 只需要改 aspect 自己，永远不用回到这个目录。
 #
+# 适用范围：只有单个 aspect 关心的开关。真正跨 trait 的笼统属性（role / distro / virt）留在 host schema。
+#
+# 规则：
+#   - aspect 上的 `settings` 只是声明槽，填值一律走实体路径；写反了由 _lib/lint.nix 在求值期报错。
+#   - 不给 `default` 即必填：include 了这个 aspect 却没给值，求值失败。必须由机器告知的事实
+#     （磁盘 ID、AS 号）这样声明；有合理全局值的一律给 `default`。
+#   - 只声明在静态 attrset 形态的 aspect 上。`den.aspects.x = { host, ... }: { … }` 的函数体生成器
+#     看不进去；需要 `host` 时在 class 那一层要：`nixos = { host, settings, ... }: …`。
+#   - host 上的值同时作用于系统层和该 host 的 home-manager 用户；standalone home 在 `den.homes` 上
+#     单独写，不做 host → home 的级联（见下面 policy 的注释）。
+#
 # 下面是这个特性的全部三个挂载点：保留字、声明侧（schema）、消费侧（policy）。
 # 特性根目录参与 import-tree 自动导入；只有 `_lib/` 中的实现细节不参与。
 { den, lib, ... }:

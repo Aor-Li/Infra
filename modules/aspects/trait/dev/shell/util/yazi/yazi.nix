@@ -1,4 +1,4 @@
-# 关掉它你会失去：终端文件管理器 yazi，以及 `y` 命令（退出时 cd 到最后浏览的目录）。
+# 提供：终端文件管理器 yazi，以及 `y` 命令（退出时 cd 到最后浏览的目录）。
 {
   den.aspects.dev.shell.util.yazi.homeManager =
     { pkgs, ... }:

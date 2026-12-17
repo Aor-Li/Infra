@@ -1,4 +1,4 @@
-# 关掉它你会失去：中英文与 Nerd Font 字体包，以及 fontconfig 的抗锯齿 / 子像素渲染设置。
+# 提供：中英文与 Nerd Font 字体包，以及 fontconfig 的抗锯齿 / 子像素渲染设置。
 { lib, ... }:
 let
   subpixelOrders = [

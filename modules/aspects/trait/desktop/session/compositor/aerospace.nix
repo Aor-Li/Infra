@@ -1,4 +1,4 @@
-# 关掉它你会失去：macOS 上的平铺窗口管理（工作区 / 键盘焦点切换 / 窗口布局）
+# 提供：macOS 上的平铺窗口管理（工作区 / 键盘焦点切换 / 窗口布局）
 {
   den.aspects.desktop.session.compositor.aerospace = {
 

@@ -1,4 +1,4 @@
-# 关掉它你会失去：Matt Pocock skills（tdd、code-review、grilling 等）。
+# 提供：Matt Pocock skills（tdd、code-review、grilling 等）。
 { inputs, ... }:
 {
   flake-file.inputs.matt-pocock-skills = {

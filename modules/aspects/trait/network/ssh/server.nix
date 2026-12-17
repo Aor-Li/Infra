@@ -1,4 +1,4 @@
-# 关掉它你会失去：sshd——server 角色的 host 能被远程登录（纯密钥）。
+# 提供：sshd——server 角色的 host 能被远程登录（纯密钥）。
 {
   # 静态 attrset，host 在 class 层要（见 system/platform/mac.nix 的说明）。
   den.aspects.network.ssh.server.nixos =

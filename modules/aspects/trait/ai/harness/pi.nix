@@ -1,4 +1,4 @@
-# 关掉它你会失去：Pi Coding Agent CLI 本体。
+# 提供：Pi Coding Agent CLI 本体。
 { inputs, ... }:
 {
   den.aspects.ai.harness.pi.homeManager =

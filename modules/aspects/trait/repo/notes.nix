@@ -1,4 +1,4 @@
-# 关掉它你会失去：本机的 Notes 常驻仓——它的路径登记、deploy key，以及 `infra repo` 对它的查看与补齐。
+# 提供：本机的 Notes 常驻仓——它的路径登记、deploy key，以及 `infra repo` 对它的查看与补齐。
 #
 # 由实体显式 include，并且必须声明权限（access 没有默认值，漏写求值失败）：
 #

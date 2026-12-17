@@ -1,4 +1,4 @@
-# 关掉它你会失去：Codex CLI 本体、ACP 接入、桌面客户端、skill 的安装（来源见 ../../skill/）、终端里子 agent 与长命令的运行指示、
+# 提供：Codex CLI 本体、ACP 接入、桌面客户端、skill 的安装（来源见 ../../skill/）、终端里子 agent 与长命令的运行指示、
 # 受管 Run 在 Codex 上的启动方式，
 # 以及 Rex server 重启后 Codex 会话的自动恢复。
 { inputs, ... }:

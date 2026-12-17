@@ -1,4 +1,4 @@
-# 关掉它你会失去：macOS 上让 ssh 完全绕开 Clash TUN 直连的 `ssh-direct`。
+# 提供：macOS 上让 ssh 完全绕开 Clash TUN 直连的 `ssh-direct`。
 #
 # Clash 开 TUN（fake-ip + auto-route）时，所有 TCP 都会进 utun，切节点 / 重启内核 / 规则重载
 # 都会掐断长连接。`ssh-direct` 是给 ssh 用的 ProxyCommand，让个别连接完全不经过 Clash：

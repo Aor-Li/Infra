@@ -1,4 +1,4 @@
-# 关掉它你会失去：受管 Run 可以点名使用的容器账号 cc-claude——在专线容器里运行的 Claude。
+# 提供：受管 Run 可以点名使用的容器账号 cc-claude——在专线容器里运行的 Claude。
 #
 # 「启动器」形态（见 ./account.nix）。容器是仓外的部署（/nfs/aor/container/claude，说明在它的 docs/README.md）：
 # 独立的 HOME 和登录，流量走专线，入口是它的 container.sh，日常用法是别名 cc-claude。这里只负责把受管 Run

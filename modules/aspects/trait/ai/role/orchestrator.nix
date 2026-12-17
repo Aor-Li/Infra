@@ -1,4 +1,4 @@
-# 关掉它你会失去：orchestrator——Main Run 的默认 Role，与用户讨论目标、自己动手或委派、回收结果。
+# 提供：orchestrator——Main Run 的默认 Role，与用户讨论目标、自己动手或委派、回收结果。
 {
   den.aspects.ai.role.orchestrator.homeManager.aor.agent.roles.orchestrator = {
     about = "与用户讨论目标，自己动手或委派，回收并核对结果";

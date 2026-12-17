@@ -1,4 +1,4 @@
-# 关掉它你会失去：Linux 图形会话里的中文输入（fcitx5 + 拼音 / Rime）。
+# 提供：Linux 图形会话里的中文输入（fcitx5 + 拼音 / Rime）。
 {
   den.aspects.desktop.input.fcitx5.nixos =
     { pkgs, ... }:

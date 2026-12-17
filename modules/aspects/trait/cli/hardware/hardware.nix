@@ -1,4 +1,4 @@
-# 关掉它你会失去：`infra hardware`——并发 ssh 到一组主机，表格展示 CPU / 内存 / GPU 使用情况与占用用户。
+# 提供：`infra hardware`——并发 ssh 到一组主机，表格展示 CPU / 内存 / GPU 使用情况与占用用户。
 #
 #   infra hardware status   总览。每张卡一行，按主机排列；`-f` 只看空闲卡，`-v` 附带 CPU 用户，
 #                           `-w 5` 每 5 秒原地刷新

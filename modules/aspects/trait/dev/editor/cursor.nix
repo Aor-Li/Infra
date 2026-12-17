@@ -1,4 +1,4 @@
-# 关掉它你会失去：Cursor 编辑器本体（设置与扩展目前在 UI 里管）。
+# 提供：Cursor 编辑器本体（设置与扩展目前在 UI 里管）。
 {
   den.aspects.dev.editor.cursor.darwin = {
     # 上游把 cask `cursor` 改名为 `grok-build-app`（应用改名 Grok Build.app，bundle ID 与

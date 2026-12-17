@@ -1,4 +1,4 @@
-# 关掉它你会失去：Moonlight 客户端，无法连 Sunshine 主机（service/remote/sunshine）的远程桌面。
+# 提供：Moonlight 客户端，连接 Sunshine 主机（service/remote/sunshine）的远程桌面。
 {
   den.aspects.app.remote.moonlight = {
     darwin = {

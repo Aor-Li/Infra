@@ -1,4 +1,4 @@
-# 关掉它你会失去：NetNewsWire RSS 阅读客户端。
+# 提供：NetNewsWire RSS 阅读客户端。
 #
 # 订阅和文章状态保存在 NAS 上的 FreshRSS（见 entity/devices/ugreen-nas），这里只装客户端。
 # 首次连接在客户端里手动完成：账户类型选 FreshRSS，API URL 可填

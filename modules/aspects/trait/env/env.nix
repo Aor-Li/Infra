@@ -1,4 +1,4 @@
-# 关掉它你会失去：进入 Env 的能力——devenv 本体、目录激活的 hook，以及把代码仓绑定到 Project 的命令。
+# 提供：进入 Env 的能力——devenv 本体、目录激活的 hook，以及把代码仓绑定到 Project 的命令。
 #
 # 问：Env 的哪一部分？
 #   runtime/  把 Env 激活出来的工具与命令

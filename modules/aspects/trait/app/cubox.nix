@@ -1,4 +1,4 @@
-# 关掉它你会失去：Cubox 稍后读与收藏客户端。
+# 提供：Cubox 稍后读与收藏客户端。
 #
 # Cubox 的 macOS 版只在 Mac App Store 发行，没有 cask 也没有官方 DMG，所以走 masApps
 # （brew bundle 调 mas；mas 本身由 brew bundle 在需要时自动装上）。

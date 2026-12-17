@@ -1,5 +1,5 @@
-# 关掉它你会失去：Infra 在托管仓里的登记——`infra repo` 不再查看、同步、补齐本仓。
-# （关不掉路径本身：`config.lib.repo` 由基线提供，见 aspects/default/home.nix。）
+# 提供：Infra 在托管仓里的登记——`infra repo` 据此查看、同步、补齐本仓。
+# （路径本身 `config.lib.repo` 由基线提供，见 aspects/default/home.nix。）
 #
 # 权限固定为可写、由 git 同步，实体不声明：它在所有实体上取同一个值，不做成每台机器必填的参数。
 # 推送用各机器上已有的 GitHub 密钥，这里不为 Infra 分发凭据（Infra 是公开仓，拉取不需要凭据）。

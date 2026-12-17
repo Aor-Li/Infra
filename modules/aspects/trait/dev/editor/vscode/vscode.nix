@@ -1,4 +1,4 @@
-# 关掉它你会失去：VS Code 本体、它的扩展与 settings（含远程开发、gitlens、AI 扩展）。
+# 提供：VS Code 本体、它的扩展与 settings（含远程开发、gitlens、AI 扩展）。
 #
 # - 本体：nixpkgs 的 vscode，darwin 上由 HM 拷进 ~/Applications/Home Manager Apps。
 # - 扩展：下面声明的由 nix 锁定版本；扩展目录保持可写，UI 里装的扩展照常可用，

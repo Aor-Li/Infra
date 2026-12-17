@@ -1,4 +1,4 @@
-# 关掉它你会失去：niri 上的顶栏 / 通知 / launcher（DankMaterialShell）以及它托管的 niri 配置片段。
+# 提供：niri 上的顶栏 / 通知 / launcher（DankMaterialShell）以及它托管的 niri 配置片段。
 { inputs, ... }:
 {
   flake-file.inputs = {

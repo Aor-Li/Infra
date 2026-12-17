@@ -1,4 +1,4 @@
-# 关掉它你会失去：Env 里的 CUTLASS / CuTe 头文件路径（给构建系统与 clangd），以及 CuTe DSL 的 editable 安装。
+# 提供：Env 里的 CUTLASS / CuTe 头文件路径（给构建系统与 clangd），以及 CuTe DSL 的 editable 安装。
 #
 # 一个 CUDA 模板库，离开 cuda 没有意义，所以挂在 cuda 下面；只有按需的一面，选项在 aor.env.cutlass。
 #

@@ -1,4 +1,4 @@
-# 关掉它你会失去：Google Chrome，以及指向它的 BROWSER（gh / python webbrowser / CLI 登录流程打开链接用）。
+# 提供：Google Chrome，以及指向它的 BROWSER（gh / python webbrowser / CLI 登录流程打开链接用）。
 {
   den.aspects.app.browser.chrome = {
     darwin = {

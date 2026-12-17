@@ -1,4 +1,4 @@
-# 关掉它：机器按平台默认策略自动休眠，无人值守的 server 会睡死、远程连接断开。
+# 提供：休眠策略——可让无人值守的 server 保持常醒、远程连接不断。
 { lib, ... }:
 {
   den.aspects.system.power.sleep = {

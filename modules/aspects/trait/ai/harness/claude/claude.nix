@@ -1,4 +1,4 @@
-# 关掉它你会失去：Claude Code CLI 本体、Claude 桌面客户端、skill 的安装（来源见 ../../skill/），以及终端里后台任务的运行指示。
+# 提供：Claude Code CLI 本体、Claude 桌面客户端、skill 的安装（来源见 ../../skill/），以及终端里后台任务的运行指示。
 { inputs, ... }:
 {
   den.aspects.ai.harness.claude.darwin = {

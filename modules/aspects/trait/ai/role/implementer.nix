@@ -1,4 +1,4 @@
-# 关掉它你会失去：implementer——可写的实现 Role，由 Main Run 委派，按票据改代码、跑测试、提交后回报。
+# 提供：implementer——可写的实现 Role，由 Main Run 委派，按票据改代码、跑测试、提交后回报。
 {
   den.aspects.ai.role.implementer.homeManager.aor.agent.roles.implementer = {
     about = "按票据实现：改代码、跑测试、在当前分支提交，然后回报";

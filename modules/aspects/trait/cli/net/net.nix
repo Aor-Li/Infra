@@ -1,5 +1,5 @@
-# 关掉它你会失去：`infra net`——在终端里看 Clash 分流状态、测速、切换节点、给分流线调出口。
-# 代理本身不受影响：Clash Verge 与分流配置属于 trait/network/proxy/clash.nix。
+# 提供：`infra net`——在终端里看 Clash 分流状态、测速、切换节点、给分流线调出口。
+# 代理本身（Clash Verge 与分流配置）属于 trait/network/proxy/clash.nix。
 #
 # 可用条件：本机有 clash 的控制接口（aor.control.clash）。netctl.py 是运行时控制的实现，经 mihomo
 # 的外部控制器工作，不在 PATH 上；各动作的细节见它的文件头。`setup` 不在这里实现，转调 clash 的

@@ -1,4 +1,4 @@
-# 关掉它你会失去：Wayland 滚动平铺 compositor niri（系统侧会话入口 + home 侧用户配置）。
+# 提供：Wayland 滚动平铺 compositor niri（系统侧会话入口 + home 侧用户配置）。
 { inputs, ... }:
 {
   flake-file.inputs = {

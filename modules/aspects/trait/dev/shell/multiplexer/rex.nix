@@ -1,4 +1,4 @@
-# 关掉它你会失去：Rex 的 CLI、Linux 上常驻的个人 Rex server，以及 macOS 上通往远端 Rex server 的 SSH 隧道。
+# 提供：Rex 的 CLI、Linux 上常驻的个人 Rex server，以及 macOS 上通往远端 Rex server 的 SSH 隧道。
 #
 # Rex 是 client/server 架构的终端复用器（https://www.superlogical.com/rex/docs）：
 #   - macOS：Rex.app 自带本地 server，这里只装 `rex` CLI（programs.rex），不开 services.rex

@@ -1,4 +1,4 @@
-# 关掉它你会失去：devenv 本体、进入已绑定目录时自动激活 Env 的 shell hook，
+# 提供：devenv 本体、进入已绑定目录时自动激活 Env 的 shell hook，
 # 以及把代码仓绑定到 Project 的绑定程序（顺带给 VSCode 写好 clangd 配置）。
 #
 # 绑定程序 env-bind 不在 PATH 上：人的入口是 `infra env bind`（trait/cli/env 转调），它经控制接口
