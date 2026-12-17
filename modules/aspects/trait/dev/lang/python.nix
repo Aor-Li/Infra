@@ -3,6 +3,11 @@
 # 两面的关系见 clang.nix 开头。devenv 一面包装 devenv 内置的 languages.python：解释器来自
 # nixpkgs 的 python3XX，包一律由 uv 按 `project` 目录里的 pyproject.toml + uv.lock 同步进
 # $DEVENV_STATE/venv；选项在 aor.env.python。
+#
+# 包交给 uv 而不是 nixpkgs：torch 等按 PyTorch index 安装，和上游 CI 用的是同一批 wheel（例如
+# flash-attention 用 torch 的 cu130 wheel）；同一份通用锁在 Linux 上解析成 CUDA 版，在 macOS 上解析成
+# CPU 版。否掉的做法是 torch 也从 nixpkgs 拿（cudaSupport）：版本很难对齐上游 CI 的矩阵，还要依赖
+# CUDA cache 或者自己编译 torch。
 {
   den.aspects.dev.lang.python.homeManager =
     { pkgs, ... }:

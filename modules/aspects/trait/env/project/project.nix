@@ -16,5 +16,8 @@
 #
 # 锁定以 Infra 为准：nixpkgs 等外部依赖是根 flake 的 input（rev 写死，锁在 flake.lock），Python 依赖锁在
 # 本目录各 Project 的 uv.lock。被绑定代码仓里的 devenv.lock 与 .devenv/ 只是缓存，删掉会重新生成。
-# 取舍见 docs/adr/。
+#
+# 工具链按来源分三块，各自的理由写在提供它的能力里：编译器、nvcc、CUDA 头文件和 Python 解释器来自 nix
+# （trait/dev/lang/…），Python 包由 uv 安装（trait/dev/lang/python.nix），libcuda 等驱动库来自宿主机
+# （trait/dev/lang/cuda/cuda.nix）。Env 为什么是 den 里的一个 class 见 meta/env-class/default.nix。
 { }

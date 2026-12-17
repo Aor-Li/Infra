@@ -6,7 +6,7 @@
 #
 # Env（环境）：由 Runtime 激活的能力组合。目前只有开发环境（DevEnv），按 Project 绑定工程目录。
 # agent 的 Role 不是 Env：它经 harness 的启动参数叠加，不由 Runtime 激活，选择 Role 也不改变工程绑定。
-# 受管 Run 启动时只是激活 Workdir 上已有的绑定，见 docs/adr/0003-managed-agent-execution.md。
+# 受管 Run 启动时只是激活 Workdir 上已有的绑定，见 trait/ai/automation/automation.nix 的「实现形态」。
 # 同时满足三条才算 Env：
 #
 #   1. 定义与 entity 无关，取值可以随 entity 变。一个 Env 由什么组成，在所有机器上相同；它声明自己

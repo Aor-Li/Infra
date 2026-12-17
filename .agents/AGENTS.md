@@ -6,8 +6,8 @@ Claude Code、Codex、Cursor 与 OpenCode 共用的项目规则正本；各工�
 ## 0. 文档与注释
 
 - **说明下沉到叶子**：说明与描述写在最深的相关 `.nix` 文件的开头注释里，局部术语、新增步骤、
-  边界也定义在那里。本文只放跨目录的规则和指向叶子的指针；取舍的历史进 `docs/adr/`。
-  不新建 README，不建全局术语表。
+  边界也定义在那里；取舍（为什么这样做、否掉了哪些方案、带来什么代价）同样写在实现它的那个文件里。
+  本文只放跨目录的规则和指向叶子的指针。不建 `docs/`，不写 ADR，不新建 README，不建全局术语表。
 - **每个 trait 文件第一行**写 `# 提供：<本文件提供的能力>`。写不出来 = 归错地方了。
 - **汇总点 `X/X.nix` 的注释**写该层的「问：」和每个子节点一行说明，预留槽位也列在这里。
 - **精简，代码自解释**：注释只写代码里读不出的事实——原因、约束、坑。
@@ -24,7 +24,7 @@ modules/
     └── trait/     配什么：唯一定义能力的地方
 ```
 
-- **仓库根目录只放** `flake.nix`、`flake.lock`、`modules/`、`README.md`、`AGENTS.md`、`docs/adr/`、
+- **仓库根目录只放** `flake.nix`、`flake.lock`、`modules/`、`README.md`、`AGENTS.md`、
   `scripts/`（nix 可用之前要运行的引导脚本，做完检查后转调 flake 应用）。其余一律进 `modules/`
   并找到 owner；需要独立版本的依赖声明为额外的 flake input。
 - **`entity` / `trait` 这一层不参与属性路径**：`trait/dev/dev.nix` 声明 `den.aspects.dev`，
@@ -136,10 +136,10 @@ nix → system → network / security → repo → desktop → dev / ai / app / 
 
 | 要做的事 | 先读 |
 |---|---|
-| 新增、修改或绑定 Env / Project | `trait/env/env.nix`、`trait/env/project/project.nix`、`meta/env-class/`，取舍见 `docs/adr/0001`、`0002` |
+| 新增、修改或绑定 Env / Project | `trait/env/env.nix`、`trait/env/project/project.nix`、`meta/env-class/` |
 | 给能力加按需的一面（`devenv` class） | `trait/dev/lang/clang.nix`；`devenv` class 里没有 `host` / `user` / `settings` |
 | 新增或移动 `infra <领域> <动作>` 命令 | `trait/cli/cli.nix` |
-| Role、Playbook、受管 Run、`infra agent` | `trait/ai/automation/automation.nix`，取舍见 `docs/adr/0003-managed-agent-execution.md` |
+| Role、Playbook、受管 Run、`infra agent` | `trait/ai/automation/automation.nix` |
 | 新增 SSH 连接身份或客户端差异 | `trait/network/ssh/README.md`；身份与密文放所属 entity 目录的 `ssh.nix` / `ssh-secrets.yaml`，客户端显式 include 它的 `.provides.ssh` |
 | 常驻仓的成员、路径与补齐 | `trait/repo/repo.nix` |
 | 给 aspect 加 `settings` | `meta/aspect-settings/default.nix` |

@@ -13,6 +13,9 @@
 #   - darwin（分析模式）：cudaPackages 只支持 Linux，于是从 x86_64-linux 的包集合里取
 #     同一批包（纯文件，经 cache.nixos-cuda.org 替换下载，不在本机构建），拼成只给
 #     clangd 用的 CUDA_HOME；不放进 PATH，也不接驱动。
+#
+# 驱动库取自宿主机，是因为 libcuda 等必须与内核模块版本一致；其余一律来自 nix。否掉的做法是直接用
+# 宿主机的 /usr/local/cuda：最省事，但 nix 侧不可复现，mac 上也拿不到同一套头文件。
 {
   # 用到 CUDA 的 Project 共用这一份 nixpkgs：cudaPackages_13_0 / gcc13 的 store 路径因此可以共享。
   # 升级时换 rev，并先确认 cache.nixos-cuda.org 有对应的 cudaPackages（darwin 只能替换下载，不能构建）。

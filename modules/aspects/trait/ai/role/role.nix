@@ -5,7 +5,10 @@
 # Role 渲染成 store 里的只读产物，启动时经 harness 的启动参数叠加到用户日常的配置目录上，不为 Role 建
 # 独立配置目录；怎么渲染由各 harness 自己决定（见 ../harness/）。原生 claude / codex 不注入 Role。
 # 账号和模型不是 Role 的字段，是启动参数：同一个 Role 换账号不应该变成另一个 Role。
-# 取舍见 docs/adr/0003-managed-agent-execution.md，术语见 ../automation/automation.nix。
+# 叠加不等于隔离：用户级 settings 的内容仍然生效，叠加的列表项是合并还是覆盖须按锁定的 CLI 版本实测。
+# 否掉的做法是每个 Role 一个独立配置目录：隔离最干净，但配置目录同时装着历史、插件和登录状态，每多一个
+# Role 就多一套要维护的登录，受管 Run 的行为也会和日常使用逐渐分叉。
+# 术语与其余取舍见 ../automation/automation.nix。
 { den, ... }:
 {
   den.aspects.ai.role = {
