@@ -49,7 +49,8 @@
 # 别的 harness 做法不同的地方，由它在渲染 Role 时补一段说明（见 ../harness/codex/codex.nix 的 delegating）。首版只有 /infra:feature；候选 fix、study；持续职责
 # /infra:watch 需要可靠的事件唤醒，属后续切片。
 #
-# 上游 skill 原文不动。定制分四级，能用前面的就不用后面的：
+# 这里做的是 Role-Specific 层的定制（三层见 ../skill/skill.nix）：拿到的 skill 是 Adapted 层的产物，原文不动。
+# 定制分四级，能用前面的就不用后面的：
 #   配置 → 在 Role 或 Playbook 里外加说明 → 另起名字的包装 skill → nix 补丁
 # 个人的 tracker 说明在 Infra 维护一份，Job 启动时注入并指向 Job 记录目录；记下所参照上游模板的哈希。
 #

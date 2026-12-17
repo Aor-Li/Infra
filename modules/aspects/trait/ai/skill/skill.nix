@@ -5,6 +5,15 @@
 # 来源往 aor.agent.skills 里加条目，harness 原样安装（见 ../harness/ 各叶子的 skills），所以同一个 skill 在
 # 各 harness 上是同一份内容。别的 trait 自带的 skill 也加到这里（如 trait/cli/hardware 的 gpu-wait），
 # 不必知道本机有哪些 harness。
+#
+# skill 从来源到被某个 Role 使用，经过三层，每层只对上一层的产物做改动：
+#   Origin         来源的原文，锁在 flake input 里（或别的 trait 自带的那一份）。
+#   Adapted        本机所有 harness、所有对话都拿到的那一份，即 aor.agent.skills。对 Origin 的改写发生在
+#                  这一层、写在来源自己的叶子里（如 matt-pocock/ 的同名改写版），日常的 claude / codex 也吃到。
+#   Role-Specific  受管 Run 里按 Role 和 Playbook 叠加的定制，只对那次 Run 生效。它把 Adapted 当作不可改的
+#                  输入，规则见 ../automation/automation.nix 的「Playbook 与 Task」。
+# 判断一处定制属于哪层：所有对话都该如此 → Adapted；只有某个 Role 或 Playbook 需要 → Role-Specific。
+#
 # Playbook 不走这里：它只叠加给有委派权的受管 Run，由 harness 打成插件（见 ../automation/automation.nix）。
 { den, ... }:
 {
