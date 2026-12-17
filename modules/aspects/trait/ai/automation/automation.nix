@@ -362,7 +362,7 @@
 #                搬迁另在 dgx0014 的隔离环境实测：旧目录引用已登录的测试凭据，搬入 host/dgx0014/accounts 后
 #                登录仍可用。审核已打包的 managed-run SessionStart，首条消息后 Job 登记的编号与 Codex 会话文件一致。
 #
-#   交接（2026-12-16）  agent-review-2 的 5b 收尾提交为 deacd7b，最终复跑 187 项单测通过。
+#   第 5b 片交接记录（2026-12-16）  agent-review-2 的 5b 收尾提交为 deacd7b，最终复跑 187 项单测通过。
 #     接手目录为 /home/aor/Infra/.claude/worktrees/agent-review-2。下一片从下行「6 协议与 Role」、
 #     本文件的「修订」「第 6 片的验收场景」和 ADR 0003 入手；按场景先写测试，每步通过后在本地提交。
 #     dgx0014 的临时 Nix 环境保留在 /data/aor/agent-review-5b，入口是该目录的 ./ns；
@@ -427,6 +427,9 @@
 #                手动 resume 叶子成功，恢复原会话，状态为 interrupted。再次逐层 send 后，叶子和 feature
 #                均在第 1 轮回报 done。feature 曾为 report 多申请一次提权；取消后在原沙箱发布成功，
 #                Codex 的委派说明现已明确 report 在默认沙箱内执行。
+#                收尾（2026-12-17）：第 8 片实现见 80e17b7。最终 activationPackage 的 harness 表中
+#                Codex 开放委派，cc-claude 仍关闭；已用包内 infra 和真实 Rex 复跑恢复与回收。
+#                验收 Job 已停止，两支占用均释放。部署时由用户 switch，以一并启用匹配的 hook 和规则。
 #   之后         fix、study、watch 这几个流程 Role：内容和方向等用户定；watch 还需要可靠的事件唤醒。
 #                attention 直接通知用户的渠道（桌面通知或 Rex 提示），不依赖 Main Run 正在 wait。
 #                原地换 Role（同一段对话重启后换成流程 Role）：要先实测换掉系统提示之后的行为。
@@ -462,7 +465,7 @@
 #   收尾         各机器都 switch 过之后删掉下面的一次性搬迁 agentStateMove；容器的 container.sh 若肯多透传
 #                INFRA_AGENT_JOB / RUN / ROOT，cc-claude 的启动器就不必照抄它的命令
 #
-# ── 修订（2026-12-15 定，同日按四轮外部审阅调整；第 7 至 8 片尚未实现；取舍见 ADR 0003 里标「修订」的条目）────────
+# ── 修订（2026-12-15 定，同日按四轮外部审阅调整；第 6 至 8 片已实现；取舍见 ADR 0003）────────
 #
 # 委派权只由 Role 的 delegates 决定，命令行不能调整。--bare 不带 Role、没有委派权、不注入任何文字。
 # 流程由 Role 组织：流程 Role 就是一个有委派权、说明里写了步骤的 Role，程序不区分它和别的 Role，术语表里
