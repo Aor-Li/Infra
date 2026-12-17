@@ -37,7 +37,7 @@
 # ── 协议与 Role ───────────────────────────────────────────────────────────────────────────────
 #
 # 流程随 Role 启动。feature 保持目标和验收标准在本 Run 的 spec.md，并按实现、审阅、交付推进。
-# 第 6 片先用 run --role feature 启动；第 7 片接通委派树之后再加入 orchestrator 的 delegates。
+# feature 可直接用 run --role feature 启动，也可由 orchestrator 委派到支持中间层的环境。
 # Role 的说明只写职责。只读 Role 的 delegates 必须为空，求值期检查；只读的拆分用 harness 内置的子 agent。
 # 运行协议分两段。向下的正文在本 aspect，和各 harness 自己的等待方式一起接在有委派权的 Role 说明后。
 # 向上的回报规则由 spawn 放进初始输入，和 Root、Workdir、本 Run 的目录、票据一起送达。
@@ -396,13 +396,19 @@
 #                与 Codex 的 session_meta 和对应会话文件名一致。Lustre 上 dgx0020、dgx0014 通过同一个
 #                起跑信号并发：run 与 run、run 与 unpause 各只有一个成功，另一方收到当前名额持有者。
 #                dgx0014 的 Rex 入口和进程仅供本次验收，结束后清理。
-#   7 委派树     已实现，真实 Claude 验收待跑。Run 记录 parent 和 delegates，协议编号为 3。
-#                dgx0020：198 项标准库测试。用 aor@turbo-ai activationPackage 的 infra、配套 attention hook、
+#   7 委派树     已实现并通过三层验收，orchestrator 可委派 feature。Run 记录 parent 和 delegates，协议编号为 3。
+#                dgx0020：201 项标准库测试。用 aor@turbo-ai activationPackage 的 infra、配套 attention hook、
 #                临时 Git 仓和独立 Rex server 跑假 harness：三层委派、兄弟写互斥、越级 send 拒绝、子树
 #                回报的 HEAD 对比、数量与深度护栏、账号与 harness 限制均通过。两次并发 wait 只消费一次
 #                深层 attention，等待其它直接子 Run 也能收到。Rex 重启接回三层，逐级 send 成功。
 #                手动关中间层后叶子仍挡住兄弟；注入关闭失败时保留占用，重试成功。暂停开窗请求并强制
-#                回收，晚到的窗口也被清掉。默认 orchestrator 加入 feature 的条件仍是下方真实场景通过。
+#                回收，晚到的窗口也被清掉。
+#                真实 Claude Code 2.1.346：两次日期查询由用户分别确认；r3 提交 e3e34c3，r2 的回报记录
+#                包含该提交。并发 wait 只向一个主层等待者报告权限框，等待另一支时也能收到。
+#                重启后各层的会话恢复，逐级 send 成功；已 exited 的叶子提前接回被拒，上级继续后手动恢复成功。
+#                恢复时要等 Claude 输入界面就绪：一次过早的 send 将消息留在输入框，需要再按一次回车。
+#                对隔离 Rex 注入关窗失败和开窗暂停，对真实回报进程在发布前暂停；重试后仅余主窗口，
+#                无残留占用，迟到的回报未改变 closed 状态。
 #   8 Codex 中间层  未开始。实测 Codex 当中间层，允许按结果修实现，通过后打开它的字段。要确认的：沙箱里的
 #                spawn 靠放行规则是否照常工作（规则对所有 Codex 会话生效，推断可以，没有跑过）、带委派权的
 #                report 在沙箱里能否拿到这一代的锁、前台 wait 套两层是否可行

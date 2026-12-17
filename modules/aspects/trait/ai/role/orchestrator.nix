@@ -4,6 +4,7 @@
     about = "与用户讨论目标，自己动手或委派，回收并核对结果";
     access = "write";
     delegates = [
+      "feature"
       "implementer"
       "reviewer"
     ];
