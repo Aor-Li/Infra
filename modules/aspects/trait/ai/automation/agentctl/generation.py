@@ -94,8 +94,8 @@ def check(job):
 
 
 @contextmanager
-def locked(job):
+def locked(job, *, shared=False):
     check(job)
-    with store.locked(meta(job), "lock"):
+    with store.locked(meta(job), "lock", shared=shared):
         check(job)
         yield

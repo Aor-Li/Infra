@@ -112,6 +112,27 @@ class DelegationTree(PausedProcess):
         self.ok("send", "r2", "继续", run="r1")
         self.ok("send", "r3", "继续", run="r2")
 
+    def test_feature_reports_from_subdirectory_with_read_only_control_files(self):
+        subdir = self.root / "src"
+        subdir.mkdir()
+        self.ok("spawn", "--role", "feature", "--workdir", str(subdir), "work", run="r1")
+        self.ok("spawn", "--role", "implementer", "implement", run="r2")
+        meta = self.job_meta().parent.parent
+        lock = meta / "lock"
+        lock.chmod(0o444)
+        try:
+            self.ok("report", "blocked", run="r2", cwd=subdir)
+        finally:
+            lock.chmod(0o644)
+        self.ok("send", "r2", "继续", run="r1")
+        self.ok("report", "done", run="r3")
+        leaf_claim = meta / "occupancy" / f"{self.job}-r3.json"
+        self.assertTrue(leaf_claim.exists())
+        self.ok("report", "done", run="r2", cwd=subdir)
+        self.assertTrue(leaf_claim.exists())
+        reports = self.json("show", "r2", run="r1")["reports"]
+        self.assertEqual([(r["verdict"], r["round"]) for r in reports], [("blocked", 1), ("done", 1)])
+
     def test_leaf_report_does_not_take_generation_lock(self):
         import fcntl
         self.tree()

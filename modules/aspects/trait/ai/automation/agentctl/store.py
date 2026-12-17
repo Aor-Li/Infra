@@ -30,11 +30,11 @@ def append(path, record):
 
 
 @contextmanager
-def locked(directory, name=".lock"):
+def locked(directory, name=".lock", *, shared=False):
     """修改 directory 下共享文件的瞬间持有的锁。占用登记本身是文件内容，不是这把锁。"""
     directory = Path(directory)
-    with open(directory / name, "a") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
+    with open(directory / name, "r" if shared else "a") as f:
+        fcntl.flock(f, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
         yield
 
 

@@ -409,9 +409,12 @@
 #                恢复时要等 Claude 输入界面就绪：一次过早的 send 将消息留在输入框，需要再按一次回车。
 #                对隔离 Rex 注入关窗失败和开窗暂停，对真实回报进程在发布前暂停；重试后仅余主窗口，
 #                无残留占用，迟到的回报未改变 closed 状态。
-#   8 Codex 中间层  未开始。实测 Codex 当中间层，允许按结果修实现，通过后打开它的字段。要确认的：沙箱里的
-#                spawn 靠放行规则是否照常工作（规则对所有 Codex 会话生效，推断可以，没有跑过）、带委派权的
-#                report 在沙箱里能否拿到这一代的锁、前台 wait 套两层是否可行
+#   8 Codex 中间层  验收中。dgx0020：202 项单测通过。Codex 0.174.0 的真实 sandbox 从 src/ 启动，
+#                仅放行 src/ 与 feature 自己的材料目录：写 Root 失败，叶子持有占用时 done 被拒，
+#                blocked 成功，send 后叶子回报，feature 随后在原沙箱回报 done。
+#                带委派权的回报持本代共享锁，避免与 spawn/send/close 并发；过期占用由控制动作清理。
+#                真实 Rex 配假 harness 验过两层委派、attention、重启与逐级 send。真实 Codex 对话验收
+#                见下方场景，通过前 nested_delegation 保持 false。
 #   之后         fix、study、watch 这几个流程 Role：内容和方向等用户定；watch 还需要可靠的事件唤醒。
 #                attention 直接通知用户的渠道（桌面通知或 Rex 提示），不依赖 Main Run 正在 wait。
 #                原地换 Role（同一段对话重启后换成流程 Role）：要先实测换掉系统提示之后的行为。

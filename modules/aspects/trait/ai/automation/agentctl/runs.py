@@ -116,8 +116,8 @@ def _occupancy_dir(job):
     return generation.meta(job) / "occupancy"
 
 
-def occupancy(job, observe=None):
-    """当前有效的占用登记。顺带清掉状态已不再持有的那些。调用者要持有 Root 的锁。"""
+def occupancy(job, observe=None, *, prune=True):
+    """当前有效的占用登记。仅在独占锁内清理；共享锁下传 prune=False。"""
     d = _occupancy_dir(job)
     held = []
     for p in sorted(d.glob("*.json")) if d.exists() else []:
@@ -127,7 +127,7 @@ def occupancy(job, observe=None):
             observed_status(observe, entry["host"], run)
         if run and run["status"] in HOLDING:
             held.append(entry)
-        elif observe is None:
+        elif observe is None and prune:
             p.unlink()
     return held
 
@@ -447,10 +447,11 @@ def report(job, run, verdict, body):
     """Delegated Run 回报这一轮的结果。只写它自己的 Run 目录（见本文件开头）。"""
     record = load(job, run)
     if record and record["delegates"]:
-        with generation.locked(job):
+        # 共享锁挡住 spawn/send/close；回报只读占用登记，只向自己的 Run 目录发布。
+        with generation.locked(job, shared=True):
             require_open(job, run)
             if verdict != "blocked":
-                for child in occupancy(job):
+                for child in occupancy(job, prune=False):
                     if child["job"] != job["job"] or child["run"] == run:
                         continue
                     if any(n["run"] == run for n in lineage(job, child["run"])):
