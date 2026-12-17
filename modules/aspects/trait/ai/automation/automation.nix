@@ -413,8 +413,13 @@
 #                仅放行 src/ 与 feature 自己的材料目录：写 Root 失败，叶子持有占用时 done 被拒，
 #                blocked 成功，send 后叶子回报，feature 随后在原沙箱回报 done。
 #                带委派权的回报持本代共享锁，避免与 spawn/send/close 并发；过期占用由控制动作清理。
-#                真实 Rex 配假 harness 验过两层委派、attention、重启与逐级 send。真实 Codex 对话验收
-#                见下方场景，通过前 nested_delegation 保持 false。
+#                仓内私有 Nix store 构建了 aor@turbo-ai 的 activationPackage，agentctl check 的 202 项通过。
+#                用该产物的 infra、attention hook 和真实 Rex 配假 harness 验过三层恢复、逐级 send 和回收。
+#                首批三个真实 Codex 0.174.0 会话：两层同时前台 wait；重复写委派、越级 send、提前 done
+#                均被拒。叶子提交 45fbf5f，feature 从 src/ 发布 blocked，收到主层 send 后在同一轮发布
+#                done，两个 Run 的回报都包含该提交。feature 回报后再 spawn、用户直接 send 叶子均被拒。
+#                本机已激活的旧 managed-run hook 将叶子会话编号写入旧布局。使用与本代匹配的 hook
+#                补验深层权限框、真实 Rex 重启和逐层唤醒之前，nested_delegation 保持 false。
 #   之后         fix、study、watch 这几个流程 Role：内容和方向等用户定；watch 还需要可靠的事件唤醒。
 #                attention 直接通知用户的渠道（桌面通知或 Rex 提示），不依赖 Main Run 正在 wait。
 #                原地换 Role（同一段对话重启后换成流程 Role）：要先实测换掉系统提示之后的行为。
