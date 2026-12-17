@@ -19,3 +19,6 @@ vim.g.clipboard = {
   copy = { ["+"] = osc52.copy("+"), ["*"] = osc52.copy("*") },
   paste = { ["+"] = paste, ["*"] = paste },
 }
+
+-- 手动打开 spell 时不把中日韩文字当成拼写错误。
+vim.opt.spelllang = { "en", "cjk" }
