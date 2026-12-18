@@ -3,7 +3,7 @@
 #   python3 modules/aspects/trait/service/sync/todoist-sync-test.py
 #
 # 假接口按文档的形状回答（已完成的任务不在活动列表里、单条查询查不到），所以这里测不出真实接口与文档
-# 不一致的地方——那三处列在 todoist-sync.py 开头的 NOTE 里。
+# 不一致的地方——核对过和还没核对的列在 todoist-sync.py 开头。
 import contextlib
 import io
 import json

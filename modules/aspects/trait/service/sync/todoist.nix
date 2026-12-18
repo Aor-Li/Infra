@@ -93,13 +93,10 @@
 #
 # ── 计划 ──────────────────────────────────────────────────────────────────────────────────────
 #
-# 第 1 段：上线（代码已入库，下面是只能在真实环境里做的事，按顺序）
-# TODO: Todoist 建 Work 项目，API token 写进本目录的密文（现在是加密的占位值 REPLACE_ME，脚本读到它会
-#   直接退出）。
-# TODO: Tobimune 上登录并接好无界面 Sync（步骤在 obsidian.nix 开头），桌面端断开远程库。
-# TODO: 首轮：`infra service run todoist --dry-run` 看过再 `infra service start todoist`。首轮会给 32-Task/
-#   里每一篇笔记加一行 todoist_id 并把它们全部推到 Todoist（2026-12-18 是 24 篇，其中 4 篇 done）。
-# TODO: 对真实接口核对 todoist-sync.py 开头 NOTE 里的三处假设，核对完删掉这条和那个 NOTE。
+# 第 1 段：上线。2026-12-18 在 Tobimune 上线：首轮把 24 篇 Task 笔记推到 Todoist，之后几轮 0 项改动。
+# 从 Tobimune 到 Todoist 的连接偶尔被重置：读请求由脚本重试，写请求不重试，没做成的那一项下一轮补上。
+# TODO: 对真实接口核对「清掉截止日期用 due_string "no date"」（todoist-sync.py 开头的 NOTE），核对完
+#   删掉这条和那个 NOTE。上线时没有带截止日期的任务，没走到这条路径。
 #
 # 第 1 段后半：子任务（主体同步跑稳之后）
 # TODO: 按上面的「子任务」实现 checklist 行与子任务的同步，重点测改字、换序、同时增删这几种配对。

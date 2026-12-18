@@ -10,14 +10,23 @@
 #
 # 首次接入（每台机器一次，交互式，nix 不代做）：
 #
-#   1. 桌面 Obsidian：设置 → Sync → 断开远程库（Disconnect）。不要去关 Sync 核心插件——「核心插件的
-#      启用情况」是跨电脑同步的（Notes 的 00-System/Agents/specs/devices.md），关掉可能传到别的电脑。
+#   1. 桌面 Obsidian 连着远程库的话：设置 → Sync → 断开远程库（Disconnect）。不要去关 Sync 核心插件——
+#      「核心插件的启用情况」是跨电脑同步的（Notes 的 00-System/Agents/specs/devices.md），关掉可能传到
+#      别的电脑。从没在桌面端打开过这个库的机器（Tobimune 接入时就是）跳过这一步。
 #   2. ob login                                                  邮箱、密码、两步验证码
 #   3. ob sync-list-remote                                       找到 Notes 对应的远程库
 #   4. ob sync-setup --vault <远程库> --path <Notes 路径> --device-name <本机名>-headless
 #                                                                会问端到端加密的密码
-#   5. ob sync-config --path <Notes 路径> --configs ""           不同步 .obsidian 配置，理由见下
-#   6. infra service start obsidian，再 infra service status obsidian 看它连上了
+#   5. ob sync-config --path <Notes 路径> --configs "" --mode mirror-remote
+#                                                                不同步 .obsidian 配置，理由见下
+#   6. ob sync --path <Notes 路径>                               跑到 Fully synced；中途 Disconnected 就重跑
+#   7. ob sync-config --path <Notes 路径> --mode bidirectional
+#   8. infra service start obsidian，再 infra service status obsidian 看它连上了
+#
+# 第 5–7 步先让远程库单向覆盖本地一次：接入前本地通常是一份落后的 git 检出，直接双向同步会把旧内容
+# 按「合并」并进新笔记。第 6 步没跑完之前不要做第 7 步。mirror-remote 不动点目录（.git、.spec、.scratch）；
+# 跑完后 git 把下载到的内容看成未提交改动，用 `git fetch && git reset origin/main` 只挪指针来对齐，
+# 再 `git checkout --` 取回点目录里 Sync 不管的文件。
 #
 # 登录凭据与远程库的密钥由 `ob` 存在 ~/.config/obsidian-headless/（auth_token 与 sync/），不进 sops：
 # 登录要交互输入两步验证码，token 本来就得在本机生成；放 sops 只是多一处要轮换的副本。代价是重装这台
@@ -25,7 +34,8 @@
 #
 # 不同步 .obsidian 配置：无界面客户端默认会同步一组配置类别，而本库各设备同步哪些配置是登记过的
 # （devices.md 的表）。这台机器上桌面端已经不连远程库，配置由 git 带过来就够，无界面客户端只管笔记。
-# TODO: 在 Tobimune 上实测第 1 步不会把「Sync 已断开」传到别的电脑，并在 Notes 的 devices.md 登记这一例外。
+# TODO: 第 1 步在连过桌面端 Sync 的机器上还没做过：到时实测它不会把「Sync 已断开」传到别的电脑，并在
+#   Notes 的 devices.md 登记这一例外。
 #
 # 健康的判据只有「单元在运行」：`ob sync --continuous` 断线后自己重连，进程退出由 systemd 重启。
 # 它连着但卡住不传的情况这里看不出来，`ob sync-status --path <Notes 路径>` 可以人工看。

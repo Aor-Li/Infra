@@ -22,11 +22,9 @@
 #                                             记下原因只为了同一句提示不重复打印
 # 删掉 state.json 不会造成重复：带 todoist_id 的笔记下一轮按「以笔记为准」重新对上。
 #
-# NOTE: 下面三处是照文档和旧接口的行为写的，文档没有明说，第一次对真实账号运行时要核对：
-#   - 清掉截止日期用 due_string "no date"；
-#   - GET /tasks/{id} 对已完成的任务返回什么（这里两种都接受：带 checked 的对象，或 404——后者靠
-#     「已完成列表」先认出完成的任务，所以不会把完成误当成删除）；
-#   - 引用还不存在的标签名时 Todoist 是否自动建标签。
+# 对真实账号核对过的接口行为（文档没有明说）：GET /tasks/{id} 对已完成的任务返回带 checked 的对象；
+# 引用还不存在的标签名时 Todoist 自动建标签。
+# NOTE: 清掉截止日期用 due_string "no date" 是照旧接口的行为写的，还没对真实账号核对。
 import datetime
 import fcntl
 import json
@@ -108,6 +106,13 @@ def api(method, path, params=None, body=None):
                 continue
             detail = e.read().decode(errors="replace")[:300]
             raise RuntimeError(f"Todoist {method} {path} 返回 {e.code}：{detail}")
+        except (urllib.error.URLError, OSError) as e:
+            # 连接层面的失败（Tobimune 上偶发 Connection reset）。只重试读：写请求可能已经到了服务端，
+            # 再发一次会建出重复的任务，留给下一轮按两边的实际状态处理。
+            if method == "GET" and attempt < 3:
+                time.sleep(5 * (attempt + 1))
+                continue
+            raise
     raise RuntimeError(f"Todoist {method} {path} 重试后仍失败")
 
 
