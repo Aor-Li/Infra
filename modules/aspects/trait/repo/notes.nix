@@ -5,7 +5,8 @@
 #   den.aspects.<Host>.includes = [ den.aspects.repo.notes ];
 #   den.hosts.<system>.<Host>.settings.repo.notes.access = "rw";
 #
-# 怎么选权限：有 Obsidian 并登录了 Sync 的机器才可写，其余只读。Notes 的内容归 Obsidian Sync 所有，
+# 怎么选权限：有 Obsidian 并登录了 Sync 的机器才可写（Sync 由桌面端连，或由无界面客户端常驻，见
+# trait/service/sync/obsidian.nix），其余只读。Notes 的内容归 Obsidian Sync 所有，
 # git 只是账本（纪律写在 Notes 仓内：00-System/Agents/specs/devices.md、99-Resource/.spec/spec.md）。
 # 在没有 Sync 的机器上改动并推送，回到有 Obsidian 的机器后，工作区显示为「把那次改动改回去」，下一次
 # 提交会静默撤销它。所以没有 Obsidian 的机器只读；这类机器上也没有 99-Resource/ 与

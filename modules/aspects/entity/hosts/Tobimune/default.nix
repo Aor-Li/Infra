@@ -19,7 +19,7 @@
       # Sunshine 只能抓已登录的图形会话：重启后直接进 niri，远程桌面不用先 ssh 进去登录
       desktop.session.display-manager.autoLogin = true;
       # 不设 system.fonts.subpixel：画面只经串流观看，4:2:0 色度抽样会把子像素抗锯齿变成彩边
-      # Notes：有 Obsidian 并登录了 Sync，可写（判据见 trait/repo/notes.nix）
+      # Notes：由无界面 Obsidian Sync 常驻同步，可写（判据见 trait/repo/notes.nix）
       repo.notes.access = "rw";
     };
   };
@@ -47,6 +47,8 @@
     den.aspects.desktop
     den.aspects.app
     den.aspects.service.remote.sunshine
+    # 只在这一台上跑（见 trait/service/sync/todoist.nix）；查看与暂停用 `infra service`
+    den.aspects.service.sync.todoist
   ];
 
   den.aspects.Tobimune.nixos =

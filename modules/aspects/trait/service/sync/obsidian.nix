@@ -1,0 +1,85 @@
+# 提供：本机的 Notes 由官方无界面客户端常驻同步到 Obsidian Sync 的远程库，不依赖桌面 Obsidian 进程。
+#
+# 给要在后台读写 Notes 的服务用（现在是 todoist.nix，它 include 本 aspect）：没有常驻的 Sync，后台服务
+# 读到的是旧笔记，写下的改动也传不出去。用的是 nixpkgs 的 obsidian-headless（命令 `ob`，公测中，需要
+# Sync 订阅）。
+#
+# 官方文档要求同一台设备上桌面端的 Sync 与无界面 Sync 只用其一，同时开会产生数据冲突。所以 include 了
+# 本 aspect 的机器上，Notes 常驻仓只由无界面 Sync 维护，桌面 Obsidian 照常打开这个目录，但不连接远程库。
+# WARN: 桌面端「不连接远程库」是手工状态，nix 管不到；哪天在桌面端重新连上就是两个客户端同步同一个目录。
+#
+# 首次接入（每台机器一次，交互式，nix 不代做）：
+#
+#   1. 桌面 Obsidian：设置 → Sync → 断开远程库（Disconnect）。不要去关 Sync 核心插件——「核心插件的
+#      启用情况」是跨电脑同步的（Notes 的 00-System/Agents/specs/devices.md），关掉可能传到别的电脑。
+#   2. ob login                                                  邮箱、密码、两步验证码
+#   3. ob sync-list-remote                                       找到 Notes 对应的远程库
+#   4. ob sync-setup --vault <远程库> --path <Notes 路径> --device-name <本机名>-headless
+#                                                                会问端到端加密的密码
+#   5. ob sync-config --path <Notes 路径> --configs ""           不同步 .obsidian 配置，理由见下
+#   6. infra service start obsidian，再 infra service status obsidian 看它连上了
+#
+# 登录凭据与远程库的密钥由 `ob` 存在 ~/.config/obsidian-headless/（auth_token 与 sync/），不进 sops：
+# 登录要交互输入两步验证码，token 本来就得在本机生成；放 sops 只是多一处要轮换的副本。代价是重装这台
+# 机器后要重做上面的步骤。没登录时单元不启动（ConditionPathExists），依赖它的服务据此知道 Sync 不在。
+#
+# 不同步 .obsidian 配置：无界面客户端默认会同步一组配置类别，而本库各设备同步哪些配置是登记过的
+# （devices.md 的表）。这台机器上桌面端已经不连远程库，配置由 git 带过来就够，无界面客户端只管笔记。
+# TODO: 在 Tobimune 上实测第 1 步不会把「Sync 已断开」传到别的电脑，并在 Notes 的 devices.md 登记这一例外。
+#
+# 健康的判据只有「单元在运行」：`ob sync --continuous` 断线后自己重连，进程退出由 systemd 重启。
+# 它连着但卡住不传的情况这里看不出来，`ob sync-status --path <Notes 路径>` 可以人工看。
+{ den, ... }:
+{
+  den.aspects.service.sync.obsidian = {
+    includes = [ den.aspects.service.sync ];
+
+    homeManager =
+      {
+        config,
+        lib,
+        pkgs,
+        ...
+      }:
+      let
+        hasNotes = config.aor.repo.residents ? Notes;
+        notes = config.aor.repo.residents.Notes;
+        pauseFile = "${config.xdg.stateHome}/infra/obsidian-sync/paused";
+        ob = lib.getExe' pkgs.obsidian-headless "ob";
+      in
+      {
+        assertions = [
+          {
+            assertion = hasNotes && notes.access == "rw";
+            message = "service.sync.obsidian 同步的是 Notes：本实体需要 include repo.notes 并声明 access = \"rw\"。";
+          }
+        ];
+
+        # 首次接入的那几步要用它
+        home.packages = [ pkgs.obsidian-headless ];
+
+        systemd.user.services.obsidian-sync = {
+          Unit = {
+            Description = "Notes 的无界面 Obsidian Sync";
+            ConditionPathExists = [
+              "!${pauseFile}"
+              "${config.xdg.configHome}/obsidian-headless/auth_token"
+              notes.path
+            ];
+          };
+          Service = {
+            ExecStart = "${ob} sync --continuous --path ${lib.escapeShellArg notes.path}";
+            Restart = "always";
+            RestartSec = 30;
+          };
+          Install.WantedBy = [ "default.target" ];
+        };
+
+        aor.control.service.obsidian = {
+          about = "Notes 的无界面 Obsidian Sync（与远程库保持同步）";
+          unit = "obsidian-sync.service";
+          inherit pauseFile;
+        };
+      };
+  };
+}

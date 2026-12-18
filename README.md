@@ -34,7 +34,7 @@ modules/
 | [Magatsumi](modules/aspects/entity/hosts/Magatsumi/default.nix) | aarch64-darwin | none | laptop | darwin | aerospace + app |
 | [Kumeyuri](modules/aspects/entity/hosts/Kumeyuri/default.nix) | aarch64-darwin | none | laptop | darwin | aerospace + app |
 | [Kuregumo](modules/aspects/entity/hosts/Kuregumo/default.nix) | aarch64-linux | vm | laptop | nixos | desktop + app |
-| [Tobimune](modules/aspects/entity/hosts/Tobimune/default.nix) | x86_64-linux | none | server | nixos | desktop + app + 音频 + 蓝牙 |
+| [Tobimune](modules/aspects/entity/hosts/Tobimune/default.nix) | x86_64-linux | none | server | nixos | desktop + app + 音频 + 蓝牙 + Notes ↔ Todoist 同步 |
 | [aor@turbo-ai](modules/aspects/entity/homes/aor@turbo-ai/default.nix) | x86_64-linux | — | standalone home | Ubuntu | Rex + infra hardware |
 
 ## Tailscale 私有网络

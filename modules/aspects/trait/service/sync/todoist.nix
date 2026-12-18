@@ -1,9 +1,9 @@
-# 提供：Notes 的 Task 笔记与 Todoist 之间的常驻双向同步。未实现，现在是空 aspect，下面是设计与开发计划。
+# 提供：Notes 的 Task 笔记与 Todoist 之间的常驻双向同步。子任务与重复任务还没实现（见最后的计划）。
 #
 # ── 设计 ──────────────────────────────────────────────────────────────────────────────────────
 #
-# 跑在 Tobimune（NixOS，对 Notes 可写）。只能由一台机器 include：两台同时跑会各自建出重复的任务，
-# nix 拦不住这一点。
+# 跑在 Tobimune（NixOS，对 Notes 可写；不可写的实体 include 它会求值失败）。只能由一台机器 include：
+# 两台同时跑会各自建出重复的任务，nix 拦不住这一点。
 #
 # 一边是 <Notes>/30-Work/32-Task/ 下全部 `type: task` 的笔记，另一边是 Todoist 的 Work 项目里的顶层任务。
 # 两边靠笔记 frontmatter 的 `todoist_id` 一一对应。生活类条目等 Notes 里定了存放位置再加。
@@ -53,18 +53,29 @@
 #
 # Notes 的内容归 Obsidian Sync 所有（见 trait/repo/notes.nix），所以脚本读写的目录必须有 Sync 常驻：
 # 否则它读到的是旧笔记，写下的改动传不出去，等 Sync 恢复时同一篇笔记两边都改过，由 Sync 自己合并，
-# 「两边都变以笔记为准」管不到那一层。做法是在本机常驻官方的无界面客户端（nixpkgs 的 obsidian-headless，
-# `ob sync --continuous`，公测中，需要 Sync 订阅），不依赖 Obsidian 桌面进程。
-# 官方文档要求同一台设备上桌面端的 Sync 与无界面 Sync 只用其一，同时开会产生数据冲突。所以本机的 Notes
-# 常驻仓只由无界面 Sync 维护，桌面 Obsidian 照常打开这个目录，但不再连接远程库。
-# WARN: 桌面端「不连接远程库」是手工状态，nix 管不到；哪天在桌面端重新连上就是两个客户端同步同一个目录。
+# 「两边都变以笔记为准」管不到那一层。做法是在本机常驻官方的无界面客户端，不依赖 Obsidian 桌面进程；
+# 单元、登录步骤与取舍在同目录 obsidian.nix，本 aspect include 它。
 #
-# 实现形态：Python 标准库脚本直接调 Todoist API v1，home-manager 的 systemd user 定时器触发，nixos 一侧
-# 给用户开 linger（图形会话不在时照常运行），token 走 sops。查看与启停走 `infra service`
-# （status / start / stop / run / log，放 trait/cli/service/，读本服务公开的 aor.control 接口）。
+# 实现形态：Python 标准库脚本（同目录 todoist-sync.py，一轮的步骤与本机状态的格式写在它的开头）直接调
+# Todoist API v1，home-manager 的 systemd user 定时器触发，nixos 一侧给用户开 linger（图形会话不在时照常
+# 运行），token 走 sops。查看与启停走 `infra service`（trait/cli/service/，读 sync.nix 声明的控制接口；
+# 持久暂停的机制也写在 sync.nix）。场景测试在 todoist-sync-test.py，用假的 Todoist 接口，改脚本后跑一遍：
 #
-# `infra service stop` 是持久暂停：写一个暂停标记文件，单元带 ConditionPathExists=!<标记>。单元是声明式
-# 启用的，纯 `systemctl --user stop` 会在下次重启或 switch 时恢复，所以标记是能做到持久的最简单做法。
+#   python3 modules/aspects/trait/service/sync/todoist-sync-test.py
+#
+# 本机状态在 ~/.local/state/infra/todoist-sync/：state.json 是上一轮两边的值，gate.json 是闸触发后等待
+# 确认的删除。删掉 state.json 不会造成重复，下一轮按 todoist_id 重新对上，两边不一致的地方以笔记为准。
+#
+# 闸比上面「删除」一节写的宽一点：上限按两个方向合计（删笔记 + 删 Todoist 任务），因为 token 换成别的
+# 账号、或 Work 项目被整个清空时，危险的是反方向——库里的 Task 笔记会被当成「Todoist 里已删除」。
+# 「Todoist 里已删除」只由对那一个任务的单独查询认定，不从列表里没有它推断。
+#
+# 完成后又被删除的 Todoist 任务不会带走笔记：完成的任务本来就不在活动列表里，脚本分不清它后来有没有被删。
+#
+# token：Todoist 设置 → 集成 → 开发者里的 API token，放同目录 todoist-secrets.yaml 的 `token` 字段：
+#
+#   sops --config modules/aspects/trait/security/secrets/.sops.yaml \
+#     modules/aspects/trait/service/sync/todoist-secrets.yaml
 #
 # 被否：
 #   - Obsidian 的 Todoist 插件。它们同步的是带 `#todoist` 的任务行而不是笔记，依赖 Obsidian 进程常驻，
@@ -82,33 +93,13 @@
 #
 # ── 计划 ──────────────────────────────────────────────────────────────────────────────────────
 #
-# NOTE: 2026-12-17 写过一版完整草稿（脚本、本 aspect、`infra service`），nix 求值通过，同步逻辑用假的
-#   Todoist 接口跑过 11 个场景；未入库，补丁在 Kumeyuri 的 Infra 工作区 .scratch/todoist-sync-impl.patch。
-#   没有对真实 Todoist API、真实 systemd 和 Tobimune 的完整构建验证过。
-#
-# 第 1 段：同步服务与 `infra service`，按下面的顺序做
-# TODO: Notes 框架变更（内容已确认，独立的 framework(spec) 提交）：specs/attribute.md 登记 `todoist_id` 与
-#   `intake`，lifecycles/task.md 加「从 Todoist 导入」的建立路径，定 Task 模板是否带这两个字段。
-# TODO: Notes 框架变更（已确认，同一批）：lifecycles/task.md 第 6 步与 lifecycles/project.md 第 5 步里 Task 的
-#   「删除」改成一律移到 60-Archive/，删除只留给建错了的笔记——否则正常收尾会把 Todoist 里的任务彻底删掉，
-#   归档一个 Project 还会触发防误删的闸。
-# TODO: Notes 框架变更（已确认，同一批）：Task 归档前必须是 `status: done`，未完成的先明确完成或删除；
-#   specs/attribute.md 里 task 的 done 补上「含中途放弃，理由写在正文」，与 idea 的 done 同一口径。
-# TODO: 以补丁为底稿入库同步脚本与本 aspect（settings：项目名、Task 目录、标签名、间隔），断言本实体对
-#   Notes 可写。补丁与上面的设计有三处不一致，入库前改掉并各补测试场景：任务名只从笔记传到 Todoist
-#   （按「改名」重写，含全库改写 wiki-link）；两边都不删（按「删除」重写，含闸）；done 的存量笔记不推。
-# TODO: 实现 `infra service` 与控制接口，含闸触发后确认继续的动作；.sops.yaml 加本目录密文的规则。
-# TODO: 实现无界面 Sync 的常驻单元与登录凭据（OBSIDIAN_AUTH_TOKEN 走 sops），同步单元排在它之后，并能读到
-#   它是否健康；补丁里没有这部分。trait/repo/notes.nix 的可写判据（「有 Obsidian 并登录了 Sync」）补上
-#   无界面 Sync。
-# TODO: 在 Tobimune 上实测桌面端怎么停掉 Sync 才不外溢：「核心插件的启用情况」是跨电脑同步的（Notes 的
-#   00-System/Agents/specs/devices.md），直接关 Sync 核心插件可能传到别的电脑；优先试「断开远程库」。
-#   同时确认无界面客户端的配置目录同步范围与该文件的表一致，并在该文件登记 Tobimune 的这一例外。
-# TODO: 对真实环境验证补丁没覆盖的三项：Todoist API v1、systemd 上的暂停标记、Tobimune 的完整构建。
-# TODO: Todoist 建 Work 项目，API token 写进本目录的密文。
-# TODO: Tobimune include 本 aspect；首轮先建暂停标记再 switch，`infra service run todoist --dry-run`
-#   看过再 start。首轮会给 32-Task/ 里每一篇笔记加一行 todoist_id 并把它们全部推到 Todoist（写本文时
-#   23 篇，其中 4 篇 done）。
+# 第 1 段：上线（代码已入库，下面是只能在真实环境里做的事，按顺序）
+# TODO: Todoist 建 Work 项目，API token 写进本目录的密文（现在是加密的占位值 REPLACE_ME，脚本读到它会
+#   直接退出）。
+# TODO: Tobimune 上登录并接好无界面 Sync（步骤在 obsidian.nix 开头），桌面端断开远程库。
+# TODO: 首轮：`infra service run todoist --dry-run` 看过再 `infra service start todoist`。首轮会给 32-Task/
+#   里每一篇笔记加一行 todoist_id 并把它们全部推到 Todoist（2026-12-18 是 24 篇，其中 4 篇 done）。
+# TODO: 对真实接口核对 todoist-sync.py 开头 NOTE 里的三处假设，核对完删掉这条和那个 NOTE。
 #
 # 第 1 段后半：子任务（主体同步跑稳之后）
 # TODO: 按上面的「子任务」实现 checklist 行与子任务的同步，重点测改字、换序、同时增删这几种配对。
@@ -117,12 +108,152 @@
 # TODO: Notes 框架变更（需要用户确认）：30-Work 新增 Routine 类型——目录与编号、模板（含历次执行的查询）、
 #   lifecycle、`repeat` 与 `routine` 字段登记、Dashboard 是否显示。
 # TODO: 定 Routine 停用（status: done）与暂停在 Todoist 一侧对应什么，以及当次 Task 的 checklist 从哪来。
-# TODO: 按上面的「重复任务」实现，同步范围加上 Routine 的目录。
+# TODO: 按上面的「重复任务」实现，同步范围加上 Routine 的目录。现在项目里的重复任务和子任务整个被忽略。
 #
 # 第 2 段：整理 bot（第 1 段跑稳之后）
 # TODO: 定 bot 的权限范围：只改任务名和归属字段，还是也能改写正文。
 # TODO: 定触发方式与代码位置。/infra:watch 还没实现（见 trait/ai/automation/automation.nix），先用 systemd
 #   拉起非交互的 harness；只处理 `intake: raw` 的笔记。
+{ den, lib, ... }:
 {
-  den.aspects.service.sync.todoist = { };
+  den.aspects.service.sync.todoist = {
+    includes = [
+      den.aspects.service.sync
+      den.aspects.service.sync.obsidian
+      den.aspects.security.secrets
+    ];
+
+    settings = {
+      project = lib.mkOption {
+        type = lib.types.str;
+        default = "Work";
+        description = "参与同步的 Todoist 项目名，必须正好有一个同名项目。";
+      };
+      taskDir = lib.mkOption {
+        type = lib.types.str;
+        default = "30-Work/32-Task";
+        description = "Task 笔记所在目录，相对 Notes 根。新笔记建在这里。";
+      };
+      archiveDir = lib.mkOption {
+        type = lib.types.str;
+        default = "60-Archive";
+        description = "归档目录，相对 Notes 根；笔记移到这里后那一对停止同步。";
+      };
+      label = lib.mkOption {
+        type = lib.types.str;
+        default = "active";
+        description = "表示「进行中」的 Todoist 标签名。";
+      };
+      everyMinutes = lib.mkOption {
+        type = lib.types.ints.between 1 30;
+        default = 5;
+        description = "每隔几分钟同步一轮。";
+      };
+      deleteLimit = lib.mkOption {
+        type = lib.types.ints.unsigned;
+        default = 3;
+        description = "一轮内不经确认最多删除几项（两个方向合计），超过则整轮暂停。";
+      };
+    };
+
+    nixos =
+      { host, ... }:
+      {
+        users.users = lib.genAttrs (lib.attrNames host.users) (_: {
+          linger = true;
+        });
+      };
+
+    homeManager =
+      {
+        config,
+        lib,
+        pkgs,
+        settings,
+        ...
+      }:
+      let
+        cfg = settings.service.sync.todoist;
+        hasNotes = config.aor.repo.residents ? Notes;
+        notes = config.aor.repo.residents.Notes;
+        obsidian = config.aor.control.service.obsidian;
+        stateDir = "${config.xdg.stateHome}/infra/todoist-sync";
+        pauseFile = "${stateDir}/paused";
+        tokenFile = "${config.xdg.configHome}/infra/todoist-token";
+
+        sync = pkgs.writers.writePython3Bin "todoist-sync" { flakeIgnore = [ "E501" ]; } (
+          builtins.replaceStrings [ "@config@" ] [
+            (builtins.toJSON {
+              inherit (cfg)
+                project
+                taskDir
+                archiveDir
+                label
+                deleteLimit
+                ;
+              inherit stateDir tokenFile;
+              vault = notes.path;
+              vaultName = baseNameOf notes.path;
+              syncUnit = obsidian.unit;
+              api = "https://api.todoist.com/api/v1";
+            })
+          ] (builtins.readFile ./todoist-sync.py)
+        );
+
+        paused.ConditionPathExists = "!${pauseFile}";
+      in
+      {
+        assertions = [
+          {
+            assertion = hasNotes && notes.access == "rw";
+            message = "service.sync.todoist 要写 Notes：本实体需要 include repo.notes 并声明 access = \"rw\"。";
+          }
+        ];
+
+        # 固定路径：前台试跑与 systemd 单元读同一个文件
+        sops.secrets."service/sync/todoist/token" = {
+          sopsFile = ./todoist-secrets.yaml;
+          key = "token";
+          mode = "0400";
+          path = tokenFile;
+        };
+
+        systemd.user.services.todoist-sync = {
+          Unit = paused // {
+            Description = "Notes 与 Todoist 的一轮同步";
+            After = [
+              "sops-nix.service"
+              obsidian.unit
+            ];
+          };
+          Service = {
+            Type = "oneshot";
+            # 脚本要调 systemctl 看无界面 Sync 是否在运行
+            Environment = "PATH=${lib.makeBinPath [ pkgs.systemd ]}";
+            ExecStart = lib.getExe sync;
+          };
+        };
+
+        # 用日历时刻而不是 OnUnitInactiveSec：上一轮失败或被暂停标记挡住之后，定时器照样按时再触发
+        systemd.user.timers.todoist-sync = {
+          Unit = paused // {
+            Description = "定时同步 Notes 与 Todoist";
+          };
+          Timer.OnCalendar = "*:0/${toString cfg.everyMinutes}";
+          Install.WantedBy = [ "timers.target" ];
+        };
+
+        aor.control.service.todoist = {
+          about = "Notes 的 Task 笔记与 Todoist 的 ${cfg.project} 项目双向同步";
+          timer = "todoist-sync.timer";
+          unit = "todoist-sync.service";
+          inherit pauseFile;
+          run = lib.getExe sync;
+          confirm = [
+            (lib.getExe sync)
+            "--confirm"
+          ];
+        };
+      };
+  };
 }
