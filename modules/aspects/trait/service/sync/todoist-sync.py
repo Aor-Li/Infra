@@ -106,7 +106,7 @@ def api(method, path, params=None, body=None):
                 continue
             detail = e.read().decode(errors="replace")[:300]
             raise RuntimeError(f"Todoist {method} {path} 返回 {e.code}：{detail}")
-        except (urllib.error.URLError, OSError) as e:
+        except (urllib.error.URLError, OSError):
             # 连接层面的失败（Tobimune 上偶发 Connection reset）。只重试读：写请求可能已经到了服务端，
             # 再发一次会建出重复的任务，留给下一轮按两边的实际状态处理。
             if method == "GET" and attempt < 3:
