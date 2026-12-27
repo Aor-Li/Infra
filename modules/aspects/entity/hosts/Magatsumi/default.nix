@@ -26,7 +26,7 @@
   den.aspects.Magatsumi.includes = [
     den.aspects.repo.notes
     den.aspects.network.vpn.tailscale
-    den.aspects.desktop.session.compositor.aerospace
+    den.aspects.desktop.session.compositor.defi
     den.aspects.app
     den.aspects.desktop.input.karabiner
     den.aspects.desktop.input.mos
