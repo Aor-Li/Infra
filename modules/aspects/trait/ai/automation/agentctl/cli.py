@@ -777,7 +777,7 @@ def parser():
     s.add_argument("--workdir")
     s.add_argument("--harness", help="用哪个 agent 程序，默认和主 agent 相同")
     s.add_argument("--account", help="用哪个具名账号；它决定用哪个 agent 程序")
-    s.add_argument("--label", help="标签页名字里角色之后的部分，默认取票据的开头")
+    s.add_argument("--label", help="子任务名，用作标签页标题，默认取票据首行的前 24 个字符")
     s.add_argument("--over-limit", action="store_true", help="用户同意之后，越过委派数量的上限")
     s.add_argument("ticket", help="交给它的票据或说明")
     s.set_defaults(fn=cmd_spawn)

@@ -7,14 +7,14 @@ class Spawn(Case):
         self.start_job()
 
     def test_spawn_opens_an_unfocused_tab_that_runs_the_resume_command(self):
-        out = self.ok("spawn", "--role", "reviewer", "审阅 open.txt 的改动", run="r1").stdout
+        out = self.ok("spawn", "--role", "reviewer", "--label", "审阅改动", "审阅 open.txt 的改动", run="r1").stdout
 
         self.assertEqual(out.strip(), "r2")
         (call,) = self.rex_calls()
         head, command = call[: call.index("--")], call[call.index("--") + 1:]
         run_dir = self.root / ".infra-agent/jobs" / self.job / "runs" / "r2"
         self.assertEqual(head[:2], ["window", "new"])
-        self.assertTrue(head[2].startswith("reviewer·"))
+        self.assertEqual(head[2], "审阅改动")
         self.assertIn("--focus=false", head)
         self.assertIn("--keep-open", head)
         self.assertEqual(head[head.index("-s") + 1], "block:main")
@@ -26,6 +26,7 @@ class Spawn(Case):
     def test_the_tab_starts_the_role_from_the_catalog_with_the_ticket(self):
         self.ok("spawn", "--role", "reviewer", "审阅 open.txt 的改动", run="r1")
 
+        self.assertEqual(self.rex_calls()[0][2], "审阅 open.txt 的改动")
         launch = self.enter("r2")
 
         run_dir = self.dir_of("r2")

@@ -12,8 +12,14 @@
 {
   den.homes.x86_64-linux."aor@turbo-ai" = {
     email = "liyifeng@philoai.com";
+    # ~/repos 指向集群共享盘，Infra 工作树和只读笔记副本留在本机。
+    repoRoot = "/home/aor/Infra";
 
     settings = {
+      repo.notes = {
+        access = "ro";
+        path = "/home/aor/Notes";
+      };
       ai.automation.sharedPaths = [ "/nfs" ];
       ai.automation.sharedAccounts = "/nfs/aor/.infra/agent/accounts";
 
@@ -47,6 +53,8 @@
   };
 
   den.aspects."aor@turbo-ai".includes = [
+    den.aspects.repo.notes
+    den.aspects.dev.tool.harbor
     # 常驻个人 Rex server，Mac 端经 SSH 隧道连入（见 multiplexer/rex.nix）
     den.aspects.dev.shell.multiplexer.rex
   ];

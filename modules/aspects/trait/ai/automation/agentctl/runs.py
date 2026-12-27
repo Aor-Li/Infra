@@ -45,7 +45,7 @@
             手动 resume 它，或者 close 后重新委派。不为了让它自动回来而放松父状态的检查。
             中间层 exited 而子树还在：孤儿不由上一层接管，上级对它 close --force 连同子树清理，按需要重新
             委派；已经提交的成果留在仓里，从 HEAD 对比里看得到。
-  布局      每个 Run 一个标签页，名字是「Role·票据或简短说明」，不加层级前缀。分屏推迟，见 ../automation.nix 的「之后与待办」。
+  布局      每个 Run 一个标签页，标题取 --label，省略时取票据首行前 24 个字符。分屏推迟，见 ../automation.nix 的「之后与待办」。
 
   结构化回报 report 先写回报正文，再原子地发布一个本代专用的回报文件：代号、Job、Run、轮次、唯一的回报编号、
             verdict、证据的引用；写 Run 的 HEAD 和未提交修改在这一刻采集，一并写进去（推迟到对账时采，
@@ -337,7 +337,7 @@ def spawn(ctx, job, *, role, workdir, ticket, label=None, over_limit=False, harn
     # 标签页里跑的就是恢复命令：第一次启动和 Rex 重启后的接回走同一个入口（enter），
     # 启动命令在那一刻按当时的 generation 拼出来。
     cwd = rdir if spec["cwd"] == "run_dir" else workdir
-    title = f"{role}·{label or ticket.splitlines()[0][:24]}"
+    title = label or ticket.splitlines()[0][:24]
     try:
         window, block = rex.new_window(
             title, caller_block=ctx.environ["REX_BLOCK"], cwd=cwd,

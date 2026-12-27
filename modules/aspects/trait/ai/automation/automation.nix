@@ -153,7 +153,7 @@
 # ── Rex 布局与恢复 ────────────────────────────────────────────────────────────────────────────
 #
 # Main Run 在用户敲命令的当前 pane 里运行，不新建 session、不改名。spawn 默认在同一 session 新开标签页
-# （名字「Role·票据或简短说明」，不抢焦点，进程退出后保留）；Run 记录保存 block 编号。不在 Rex 里时 run 可用，
+# （名字取 --label 指定的子任务名，省略时取票据首行前 24 个字符，不抢焦点，进程退出后保留）；Run 记录保存 block 编号。不在 Rex 里时 run 可用，
 # spawn 失败并说明。用户手动关掉标签页 → exited。关掉 Main Run 的 pane 不影响 Delegated Run。
 # Rex 承载受管 Run 的交互 pane。临时参与实验、只在共享盘交换数据与结果的节点无需常驻 Rex。
 #
@@ -439,7 +439,8 @@
           aor.agent.delegationProtocol = ''
 
             用 `infra agent` 委派，动作参数见 `infra agent --help`。
-            - 用 `infra agent spawn --role <Role> "<票据>"`。票据要自足，写明范围、交付物、项目路径与证据；
+            - 一个主任务使用一个 Rex session。子任务用 `infra agent spawn --role <Role> --label "<子任务名>" "<票据>"`，
+              在同一 session 下打开以子任务名命名的新 tab。票据要自足，写明范围、交付物、项目路径与证据；
               对方没有这段对话的上下文。委派写之前先提交或 stash 已跟踪文件的改动。
             - 订阅账号和 harness 由用户决定。用户点名才加 --account 或 --harness，用 `infra agent accounts` 查可用性。
             - 用 `infra agent wait <Run 编号>` 等待回报，再用 `infra agent show <Run 编号>` 核对状态和证据。
