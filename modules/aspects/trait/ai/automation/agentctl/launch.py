@@ -63,11 +63,11 @@ def pin(ctx, record, argv):
     return [exe, *argv[1:]]
 
 
-def executable(ctx, record, acct, cwd, argv):
+def executable(ctx, record, acct, cwd, argv, prefix=()):
     """启动命令的第一项最终是什么：账号带启动器时是启动器，否则是记下的 harness 可执行文件。"""
     if acct and acct.get("launcher"):
-        return accounts.wrap(acct, argv, cwd)
-    return pin(ctx, record, argv)
+        return accounts.wrap(acct, argv, cwd, prefix)
+    return [*prefix, *pin(ctx, record, argv)]
 
 
 def activation(ctx, workdir, inherited=False, elsewhere=False):

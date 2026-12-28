@@ -93,7 +93,7 @@
       #   - 停下来等用户：PermissionRequest 在需要批准的那一刻触发，用户配置了自动审查时它也触发，随后多半被
       #     自动放行，所以配一个宽限期（attention_grace）；PostToolUse 和 UserPromptSubmit 清标记。
       #     一轮因 API 错误结束时没有对应的事件（Stop 只在正常结束时触发），failure 没有接。
-      # hook 以插件的形式常驻（下面的 managed-run），不是受管 Run 时立刻退出。hook 要先信任才会跑：信任记的是
+      # managed-run 只由受管启动参数启用；保留同一插件身份和固定入口以沿用审核记录。hook 要先信任才会跑：信任记的是
       # 「定义所在的路径 + 命令」，所以命令用 home 下固定的路径，换代之后不用重新审；每个账号目录看到的插件路径
       # 不同，要各审一次（Codex 里 /hooks）。
       # standalone home 可以在多个节点激活，实际主机名在激活和调用时取。
@@ -143,15 +143,8 @@
       # ── 放行规则 ────────────────────────────────────────────────────────────────────────────────
       # 探测（2026-12-11，`codex sandbox`，workspace-write）：本机状态目录和 Root 的 .git 只读，Rex 的 socket
       # 连不上（operation not permitted），nix 的数据库打不开——spawn / send / close 等都做不成。
-      # 命中 allow 规则的命令不问用户、在沙箱之外运行（core/src/exec_policy.rs：每一段命令都命中才绕过）。
-      # 放行的是受管 Run 的控制动作和谁都能用的查看动作（分组见 trait/cli/agent/agent.nix）：只限用户的动作不放，
-      # report 也不放——Delegated Run 的回报本来就该在它的沙箱里完成。规则对所有 Codex 会话生效，
-      # 不只是受管 Run：调用者是谁由程序自己判断，不是受管 Run 时这些动作会拒绝或只读。
-      # 第 3 层验收（2026-12-14）：spawn、wait、show、close 都没有弹批准、没有因为沙箱失败。模型
-      # 仍然给这些命令带上了 require_escalated，命中规则后直接放行，不经自动审查。
-      # 规则只从各层配置目录的 rules/ 读，没有按次给的办法；而且只认真文件（DirEntry::file_type，不跟随
-      # 符号链接），所以和插件一样在激活时复制进去。带重定向、`$( )`、环境变量前缀、通配符的命令不参与
-      # 规则匹配，会退回到普通的请求批准。
+      # 放行列表只装进受管 CODEX_HOME。默认和具名账号都在选定账号后准备目录；
+      # 继续使用原账号的登录、会话材料与 SQLite，以便接回旧 Run。
       runRules = pkgs.writeText "infra-agent.rules" ''
         prefix_rule(
             pattern = ["infra", "agent", ["pause", "unpause", "spawn", "wait", "send", "close", "show", "list", "accounts"]],
@@ -160,6 +153,9 @@
         )
       '';
 
+      prepareHome = pkgs.writers.writePython3Bin "codex-managed-home" {
+        flakeIgnore = [ "E501" ];
+      } (builtins.readFile ./managed-home.py);
       delegating = ''
 
         Codex 没有后台命令的完成通知。用前台命令执行 `infra agent wait <Run 编号>`，一直等它返回。
@@ -191,40 +187,60 @@
         "-c"
         "sandbox_workspace_write.exclude_tmpdir_env_var=true"
       ];
+      managedArgv = [
+        "codex"
+        "--no-daemon"
+        "-c"
+        "plugins.managed-run@${marketplaceName}.enabled=true"
+      ];
       renderRole =
         _: role:
         let
           read = role.access == "read";
           text =
-            role.instructions
-            + lib.optionalString (role.skills != [ ]) ''
-
-              这个 Role 该用的 skill：${lib.concatStringsSep "、" role.skills}。
-            ''
-            + lib.optionalString (role.delegates != [ ]) (config.aor.agent.delegationProtocol + delegating)
+            role.context
+            + lib.optionalString (role.delegates != [ ]) delegating
             + lib.optionalString (!role.subagents) noSubagents;
         in
         {
           inherit (role) access delegates;
-          cwd = if read then "run_dir" else "workdir";
-          argv = [
-            "codex"
-            "--no-daemon"
-            "-c"
-            "developer_instructions=${literal (builtins.toJSON text)}"
-          ]
-          ++ lib.optionals (!read) [ "--add-dir" "{run_dir}" ]
-          ++ lib.optionals read readOnly
-          ++ lib.optionals (role.approval == "ask") [
-            "-a"
-            "on-request"
-            "-c"
-            "approvals_reviewer=\"user\""
-          ]
-          ++ [
-            "--"
-            "{prompt}"
+          commandPrefix = [
+            (lib.getExe prepareHome)
+            (toString runRules)
+            "--role"
           ];
+          cwd = if read then "run_dir" else "workdir";
+          argv =
+            managedArgv
+            ++ [
+              "-c"
+              "skills.include_instructions=false"
+              "-c"
+              "memories.use_memories=false"
+              "-c"
+              "memories.generate_memories=false"
+              "-c"
+              "plugins._default.enabled=false"
+              "-c"
+              "features.apps=false"
+              "-c"
+              "developer_instructions=${literal (builtins.toJSON text)}"
+            ]
+            ++ lib.optionals (!read) [
+              "--add-dir"
+              "{run_dir}"
+            ]
+            ++ lib.optionals read readOnly
+            ++ lib.optionals (role.approval == "ask") [
+              "-a"
+              "on-request"
+              "-c"
+              "approvals_reviewer=\"user\""
+            ]
+            ++ [
+              "--"
+              "{prompt}"
+            ];
         };
 
       # 不用 programs.codex.plugins：它把个人 marketplace 写到 ~/.agents/plugins/marketplace.json，
@@ -278,7 +294,7 @@
           features.plugin_hooks = true;
           plugins = {
             "program-status@${marketplaceName}".enabled = true;
-            "managed-run@${marketplaceName}".enabled = managed;
+            "managed-run@${marketplaceName}".enabled = false;
           };
         };
         # config.toml 里有 Codex 自己写的状态（hook 信任记录、项目信任等），只合并、不接管
@@ -296,10 +312,11 @@
         };
         attention_grace = 8;
         nested_delegation = true;
-        bare.argv = [
-          "codex"
-          "--no-daemon"
+        commandPrefix = [
+          (lib.getExe prepareHome)
+          (toString runRules)
         ];
+        bare.argv = managedArgv;
         roles = lib.mapAttrs renderRole config.aor.agent.roles;
         # 账号（形态见 ../../account/account.nix）：ChatGPT 登录会轮换并写回 auth.json，只能是「登录」形态，
         # 靠 CODEX_HOME 指向账号目录按进程生效。共用的是配置类条目（Codex 写 config.toml 时跟随符号链接写到
@@ -348,10 +365,13 @@
           run mkdir -p "$HOME/.codex/plugins/cache/${marketplaceName}/${plugin.name}"
           run cp -rL --no-preserve=mode ${plugin.source} "$HOME/.codex/plugins/cache/${marketplaceName}/${plugin.name}/local"
         '') plugins
-        # 放行规则同样要是真文件（见上面的 runRules）。
-        + lib.optionalString managed ''
-          run mkdir -p "$HOME/.codex/rules"
-          run install -m644 ${runRules} "$HOME/.codex/rules/infra-agent.rules"
+        + ''
+          # 老版本曾把这份规则装入日常目录（在集群上可能是 NFS 软链）。
+          # 只迁移字节相同的旧产物；保留用户改过的同名文件。
+          old="$HOME/.codex/rules/infra-agent.rules"
+          if [ -f "$old" ] && [ ! -L "$old" ] && ${pkgs.diffutils}/bin/cmp -s "$old" ${runRules}; then
+            run rm -f -- "$old"
+          fi
         ''
       );
 

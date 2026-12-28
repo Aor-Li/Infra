@@ -140,9 +140,10 @@ def exec_main(ctx, entry, job, activation=None, resume=False, prompt=None):
             raise Refused(f"Job {job['job']} 的会话编号还没有记下（这个 agent 程序在第一条消息之后才回报），"
                           "没有对话可以接回。用 infra agent stop 结束它，再重新 run。")
         job["delegates"] = spec["delegates"]
+        prefix = spec.get("commandPrefix", entry.get("commandPrefix", []))
         argv = wrap + launch.executable(ctx, job, acct, cwd, launch.command(
             entry, job["role"], session=job["session"], resume=resume, prompt=prompt,
-            root=root, workdir=workdir, run_dir=str(rdir)))
+            root=root, workdir=workdir, run_dir=str(rdir)), prefix)
         job["catalog"] = jobs.hold(ctx, job)
         jobs.mark_main(ctx, job)
     become(ctx, job, "r1", argv, cwd, target=job["job"], env=env)

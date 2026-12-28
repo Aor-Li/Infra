@@ -105,19 +105,17 @@
       # StopFailure 和「选了拒绝」这两种情况没有实测到。
       # 沙箱在只读 Run 执行命令期间，会在启动目录的上一级（各 Run 目录所在的那一层）放占位的 .mcp.json 和
       # .claude/，命令结束后删掉：枚举 Run 目录的程序不能把它们当成 Run。
-      attention =
-        reason:
-        [
-          {
-            hooks = [
-              {
-                type = "command";
-                command = "${config.aor.agent.attention} ${reason}";
-                timeout = 5;
-              }
-            ];
-          }
-        ];
+      attention = reason: [
+        {
+          hooks = [
+            {
+              type = "command";
+              command = "${config.aor.agent.attention} ${reason}";
+              timeout = 5;
+            }
+          ];
+        }
+      ];
       attentionHooks = lib.optionalAttrs (config.aor.agent.attention != null) {
         hooks = {
           Notification = map (h: h // { matcher = "permission_prompt"; }) (attention "permission");
@@ -135,6 +133,9 @@
         用 Claude 的后台命令执行 `infra agent wait <Run 编号>`。等待期间可以继续与用户对话，
         收到后台命令完成通知后用 show 核对结果。
       '';
+      roleLauncher = pkgs.writers.writePython3Bin "claude-role" {
+        flakeIgnore = [ "E501" ];
+      } (builtins.readFile ./role-launch.py);
       renderRole =
         name: role:
         let
@@ -150,22 +151,20 @@
               "Workflow"
             ];
           settings = pkgs.writers.writeJSON "claude-role-${name}-settings.json" (
-            lib.optionalAttrs read readOnly // attentionHooks
+            { autoMemoryEnabled = false; } // lib.optionalAttrs read readOnly // attentionHooks
           );
           prompt = pkgs.writeText "claude-role-${name}.md" (
-            role.instructions
-            + lib.optionalString (role.skills != [ ]) ''
-
-              这个 Role 该用的 skill：${lib.concatStringsSep "、" role.skills}。
-            ''
-            + lib.optionalString (role.delegates != [ ]) (config.aor.agent.delegationProtocol + delegating)
+            role.context + lib.optionalString (role.delegates != [ ]) delegating
           );
         in
         {
           inherit (role) access delegates;
+          commandPrefix = [ (lib.getExe roleLauncher) ];
           cwd = if read then "run_dir" else "workdir";
           argv = [
             "claude"
+            "--disable-slash-commands"
+            "--strict-mcp-config"
             "--settings"
             "${settings}"
             "--append-system-prompt-file"

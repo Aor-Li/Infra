@@ -30,6 +30,12 @@
         text = ''
           workdir=$1
           shift
+          prefix=()
+          while [[ "$1" != -- ]]; do
+            prefix+=("$1")
+            shift
+          done
+          shift
           cd ${deployment}
           home=$(sed -n 's/^CC_HOME=//p' .env | tail -1)
           if [ -z "''${CC_HOSTNAME:-}" ]; then
@@ -65,7 +71,7 @@
           trap 'exit 129' HUP
           trap 'exit 143' TERM
           docker compose exec "''${pass[@]}" --workdir "$workdir" \
-            claude bash -l "$home/cc专线/启动Claude.sh" "$@"
+            claude "''${prefix[@]}" bash -l "$home/cc专线/启动Claude.sh" "$@"
         '';
       };
     in
@@ -76,6 +82,8 @@
         launcher = [
           (lib.getExe launcher)
           "{cwd}"
+          "{commandPrefix}"
+          "--"
         ];
         requires = [ "${deployment}/compose.yaml" ];
         main = false;

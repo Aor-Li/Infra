@@ -6,7 +6,9 @@
 # 启动说明（aor.agent.launch.<harness>）：harness 把每个 Role 渲染成的启动方式，是它对受管 Run 的全部
 # 承诺。trait/ai/automation 把各 harness 的启动说明汇总成一张表，agentctl 只查表，不认识任何 harness。
 #   session.new / session.resume  新建与恢复会话的参数，{session} 是程序预定的会话编号
+#   commandPrefix                 可选，选定账号和可执行文件后，用此前缀准备进程环境
 #   bare.argv                     不带 Role 的启动命令
+#   roles.<Role>.commandPrefix    该 Role 在目标账号环境执行的前缀，优先于 harness 的 commandPrefix
 #   roles.<Role>.argv             带 Role 的启动命令，{prompt} 是初始输入的位置
 #   roles.<Role>.cwd              workdir：在 Workdir 启动；run_dir：在 Run 目录启动（只读 Role）
 #   roles.<Role>.access / delegates  原样来自 Role 的定义
