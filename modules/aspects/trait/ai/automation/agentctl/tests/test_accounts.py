@@ -42,6 +42,13 @@ class Accounts(Case):
 
     # ── 密钥文件 ──
 
+    def test_bare_selects_account_without_a_managed_environment(self):
+        self.ok("run", "--bare", "--account", "tok", "--", "--resume", "native-id")
+        self.assertEqual(self.launches()[0]["env"], {"ACCT_TOKEN": "s3cret-value"})
+        self.assertEqual(self.launches()[0]["argv"], ["--resume", "native-id"])
+        self.assertEqual(self.json("list"), [])
+        self.assertIn("不能用来启动", self.refused("run", "--bare", "--account", "box"))
+
     def test_a_main_run_gets_the_secret_in_its_environment_and_nowhere_else(self):
         self.start_main("--account", "tok")
 

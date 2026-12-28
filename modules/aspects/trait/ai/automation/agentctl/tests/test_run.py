@@ -25,14 +25,14 @@ class Run(Case):
         self.assertTrue((self.root / ".infra-agent").is_dir())
         self.assertEqual(self.rex_calls(), [])
 
-    def test_run_inside_another_root_warns_but_still_starts(self):
+    def test_bare_inside_another_root_uses_the_callers_directory(self):
         self.start_job()
         inner = self.root / "services"
         inner.mkdir()
 
         p = self.ok("run", "--bare", cwd=inner)
 
-        self.assertIn(str(self.root), p.stderr)
+        self.assertFalse(p.stderr)
         self.assertEqual(self.launches()[-1]["cwd"], str(inner))
 
     def test_two_workdirs_use_one_root_and_resume_in_the_original_directory(self):
@@ -82,8 +82,12 @@ class ShowText(Case):
         self.assertNotIn("{", out)
 
     def test_bare_injects_no_prompt_or_role_and_creates_no_root_files(self):
-        self.start_job("--bare")
-        self.assertEqual(self.launches()[0]["argv"][2:], [])
+        self.ok("run", "--bare", activate="broken", extra={"OSC7577_TOKEN": "native"})
+        self.assertEqual(self.launches()[0]["argv"], [])
+        self.assertEqual(self.launches()[0]["env"], {})
+        self.assertTrue(self.launches()[0]["token"])
+        self.assertEqual(list(self.state.iterdir()), [])
+        self.assertEqual(self.rex_calls(), [])
         self.assertFalse((self.root / ".infra-agent").exists())
 
     def test_feature_can_start_directly_and_delegate_but_cannot_be_delegated_yet(self):

@@ -38,22 +38,33 @@ def cmd_run(ctx, args):
     if named and args.harness and args.harness != named["harness"]:
         raise Refused(f"账号 {args.account} 属于 {named['harness']}，不能和 --harness {args.harness} 一起用。")
     harness, entry = launch.harness_entry(catalog, named["harness"] if named else args.harness)
-    role = None if args.bare else args.role
+    if args.bare:
+        if args.continue_from or args.force:
+            raise Refused("--continue-from 和 --force 只适用于带 Role 的 Job。")
+        acct = accounts.check(catalog, args.account, access="write", main=True)
+        env = {k: v for k, v in ctx.environ.items() if not k.startswith("INFRA_AGENT_")}
+        env.update(accounts.environment(ctx, args.account, acct))
+        rest = args.rest[1:] if args.rest[:1] == ["--"] else args.rest
+        argv = accounts.wrap(acct, [*entry["bare"]["argv"], *rest], ctx.cwd)
+        try:
+            os.execvpe(argv[0], argv, env)
+        except OSError as exc:
+            raise Refused(f"无法启动 {harness}：{exc}") from exc
+    if args.rest:
+        raise Refused("传递原生 harness 参数需要 --bare。")
+    role = args.role
     spec = launch.role_entry(entry, role)
     acct = accounts.check(catalog, args.account, access=spec["access"], main=True)
     accounts.environment(ctx, args.account, acct)  # 账号不可用就不登记 Job
-    outer = jobs.find_root(ctx.cwd.parent)
-    if outer and args.bare:
-        print(f"提示：{ctx.cwd} 处在另一个 Root 之内（{outer}）。", file=sys.stderr)
     activation = launch.activation(ctx, ctx.cwd, inherited=True)  # 激活失败就不登记 Job
     session = launch.new_session(entry)
-    root = ctx.cwd if args.bare else repos.worktree_root(ctx.cwd)
+    root = repos.worktree_root(ctx.cwd)
     shared = [Path(path).resolve() for path in catalog.get("sharedPaths", [])]
     if any(root.is_relative_to(p) for p in shared) and not any(ctx.state.resolve().is_relative_to(p) for p in shared):
         print("提示：Root 在共享盘上。需要跨节点登记时，请把 ~/.infra 放在共享盘并软链回来。", file=sys.stderr)
     prompt = None
     if args.continue_from:
-        if args.bare or not re.fullmatch(r"j[0-9a-f]+", args.continue_from):
+        if not re.fullmatch(r"j[0-9a-f]+", args.continue_from):
             raise Refused("--continue-from 需要带 Role 的 Run 和旧 Job 编号。")
         old = jobs.locate(ctx, args.continue_from) or jobs.load(ctx, args.continue_from)
         materials = records.job_dir({"root": root, "job": args.continue_from})
@@ -63,26 +74,23 @@ def cmd_run(ctx, args):
             raise Refused("这个 Job 仍在当前一代。")
         prompt = (f"接续旧 Job {args.continue_from}。先读 {materials} 下的 spec.md、issues/、"
                   "runs/ 中的进度、证据与回报。旧进程可能仍在写，需固定内容时先复制。")
-    token = None
-    if not args.bare:
-        roots.establish(ctx, root)
-        token = generation.first(root, ctx.host, force=args.force)
-        records._git_exclude(root)
+    roots.establish(ctx, root)
+    token = generation.first(root, ctx.host, force=args.force)
+    records._git_exclude(root)
     scope = {"root": root, "generation": token}
-    with generation.locked(scope) if token else nullcontext():
-        if token and spec["access"] == "write":
+    with generation.locked(scope):
+        if spec["access"] == "write":
             records.require_slot(scope, ctx.host)
         existing = []
-        if token and spec["access"] == "read":
+        if spec["access"] == "read":
             existing = [m for m in records.all_in_generation(scope) if m["status"] != "stopped"]
         job = jobs.create(
             ctx, root=root, harness=harness, role=role, delegates=spec["delegates"],
             session=session, account=args.account, token=token, workdir=ctx.cwd,
         )
-        if token:
-            records.ensure(job, spec["access"])
-            if spec["access"] == "write":
-                records.mark_write_overlap(job)
+        records.ensure(job, spec["access"])
+        if spec["access"] == "write":
+            records.mark_write_overlap(job)
     if spec["access"] == "read" and existing:
         print("这个 Root 已有 Job：" + "、".join(
             f"{m['job']}（{m['role']}，{m['host']}，{m['status']}）" for m in existing))
@@ -91,19 +99,15 @@ def cmd_run(ctx, args):
     try:
         exec_main(ctx, entry, job, activation, prompt=prompt)
     except (OSError, Refused) as exc:
-        if token:
-            try:
-                with generation.locked(job):
-                    summary = records.manifest(job)
-                    summary["status"] = "stopped"
-                    store.write(records.manifest_path(job), summary)
-                    records.journal(job, "job-start-failed")
-            except Refused:
-                # 换代已释放这一代的名额。
-                pass
-        else:
-            job["status"] = "stopped"
-            jobs.save(ctx, job)
+        try:
+            with generation.locked(job):
+                summary = records.manifest(job)
+                summary["status"] = "stopped"
+                store.write(records.manifest_path(job), summary)
+                records.journal(job, "job-start-failed")
+        except Refused:
+            # 换代已释放这一代的名额。
+            pass
         jobs.release(ctx, job)
         raise Refused(f"没能启动 Main Run：{exc}") from exc
 
@@ -720,12 +724,14 @@ def parser():
     sub = p.add_subparsers(dest="action", required=True)
 
     s = sub.add_parser("run", help="在当前终端启动一个 agent 会话")
-    s.add_argument("--role", default="orchestrator")
-    s.add_argument("--bare", action="store_true", help="不带角色的原生会话")
+    mode = s.add_mutually_exclusive_group()
+    mode.add_argument("--role", default="orchestrator")
+    mode.add_argument("--bare", action="store_true", help="直接启动原生会话，不登记 Job；-- 后的参数传给 harness")
     s.add_argument("--harness", help="用哪个 agent 程序，默认见 infra agent accounts")
     s.add_argument("--account", help="用哪个具名账号；省略时用该 agent 程序日常的登录")
     s.add_argument("--force", action="store_true", help="首次建代时越过第 5 片遗留的 Task 锁和占用登记")
     s.add_argument("--continue-from", metavar="JOB", help="新开 Job 接续同一 Root 下的旧材料")
+    s.add_argument("rest", nargs=argparse.REMAINDER, metavar="-- 原生参数")
     s.set_defaults(fn=cmd_run)
 
     s = sub.add_parser("resume", help="把中断的会话接回来")

@@ -43,7 +43,7 @@
 # 能委派的因此一定是写的 Run，子 Run 的读写级别不会超过父 Run。
 # 运行协议分两段。向下的正文在本 aspect，和各 harness 自己的等待方式一起接在有委派权的 Role 说明后。
 # 向上的回报规则由 spawn 放进初始输入，和 Root、Workdir、本 Run 的目录、票据一起送达。
-# Main Run 向用户交付，Delegated Run 用 report 回报。--bare 不带 Role 或运行协议。
+# Main Run 向用户交付，Delegated Run 用 report 回报。--bare 只选择账号，在当前目录 exec 原生程序；不登记 Job。用同一账号传入 -- resume（Claude 用 -- --resume）可接回原生历史。
 # r1 是 Main Run 的目录，具有与 Delegated Run 相同的材料位置；它没有轮次、没有占用登记，不计入存活数量。
 #
 # ── 互斥与工作区 ──────────────────────────────────────────────────────────────────────────────

@@ -20,7 +20,7 @@ def harness_entry(catalog, harness=None):
 
 def role_entry(entry, role):
     if role is None:
-        return {"access": "write", "delegates": [], "cwd": "workdir", **entry["bare"]}
+        return {"access": "write", "delegates": [], "cwd": "workdir", **entry.get("legacyBare", entry["bare"])}
     try:
         return entry["roles"][role]
     except KeyError:

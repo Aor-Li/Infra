@@ -316,7 +316,9 @@
           (lib.getExe prepareHome)
           (toString runRules)
         ];
-        bare.argv = managedArgv;
+        bare.argv = [ "codex" ];
+        # 已登记的旧 bare Job 通过 infra resume 接回时仍使用原来的 hook。
+        legacyBare.argv = managedArgv;
         roles = lib.mapAttrs renderRole config.aor.agent.roles;
         # 账号（形态见 ../../account/account.nix）：ChatGPT 登录会轮换并写回 auth.json，只能是「登录」形态，
         # 靠 CODEX_HOME 指向账号目录按进程生效。共用的是配置类条目（Codex 写 config.toml 时跟随符号链接写到
@@ -330,6 +332,7 @@
             share = [
               "config.toml"
               "AGENTS.md"
+              "AGENTS.override.md"
               "hooks.json"
               "hooks"
               "skills"

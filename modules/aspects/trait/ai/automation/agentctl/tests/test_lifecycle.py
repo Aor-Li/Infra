@@ -149,7 +149,15 @@ class Resume(Case):
         self.ok("stop", job)
         self.assertIn("已停止", self.refused("resume", job))
 
-    def test_a_bare_run_has_no_role_and_cannot_delegate(self):
-        job = self.start_job("--bare")
-        self.assertEqual(self.launches()[0]["argv"][2:], [])
-        self.assertIn("委派", self.refused("spawn", "--role", "implementer", "票据", run="r1", job=job))
+    def test_bare_passes_native_resume_arguments_unchanged(self):
+        self.ok("run", "--bare", "--", "resume", "--last", "--", "two words")
+        self.assertEqual(self.launches()[0]["argv"], ["resume", "--last", "--", "two words"])
+        self.assertEqual(self.json("list"), [])
+
+    def test_legacy_bare_job_still_resumes(self):
+        from agentctl import jobs
+        from agentctl.context import Context
+        ctx = Context(self.env(), self.root)
+        record = jobs.create(ctx, root=self.root, harness="fake", role=None, delegates=[], session="old")
+        self.ok("resume", record["job"])
+        self.assertEqual(self.launches()[0]["argv"], ["--resume", "old"])

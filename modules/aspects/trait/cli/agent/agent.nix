@@ -45,7 +45,12 @@
         else
           {
             actions = [
-              (staying "run" "在当前终端启动一个 agent 会话；--role 指定角色，--bare 不带角色，--account 指定账号，--continue-from 接续旧材料")
+              (
+                (staying "run" "启动受管 Role；--bare --account <账号> 直接运行 harness，可接 -- resume 等原生参数")
+                // {
+                  execOnFlag = "--bare";
+                }
+              )
               (staying "resume" "把中断的会话或子 agent 接回来（终端重启后会自动执行）")
               (action "accounts" "列出可用的 agent 程序和具名账号")
               (action "login" "登录一个具名账号（共享账号目录的节点只需一次）；远程登录时加 -- --device-auth")
