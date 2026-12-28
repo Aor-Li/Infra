@@ -290,12 +290,9 @@
         # 来源见 ../../skill/，各 harness 装的是同一份。
         skills = config.aor.agent.skills;
         marketplaces.${marketplaceName} = marketplace;
-        settings = {
-          features.plugin_hooks = true;
-          plugins = {
-            "program-status@${marketplaceName}".enabled = true;
-            "managed-run@${marketplaceName}".enabled = false;
-          };
+        settings.plugins = {
+          "program-status@${marketplaceName}".enabled = true;
+          "managed-run@${marketplaceName}".enabled = false;
         };
         # config.toml 里有 Codex 自己写的状态（hook 信任记录、项目信任等），只合并、不接管
         mutableSettings = true;
