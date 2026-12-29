@@ -1,0 +1,8 @@
+{
+  "name": "todoist-mcp-closure",
+  "version": "26.4.3",
+  "private": true,
+  "dependencies": {
+    "@todoist/mcp": "26.4.3"
+  }
+}

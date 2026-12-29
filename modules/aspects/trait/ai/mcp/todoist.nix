@@ -18,8 +18,10 @@
 # 优先级排先后；日期只留给真有期限的任务，不为了让任务显示出来而硬填。
 #
 # 接入方式：官方的本地版 server（npm 包 @todoist/mcp，命令 todoist-mcp，stdio，读环境变量
-# TODOIST_API_KEY，要求 Node ≥ 24；发布的包自带构建好的 dist，打成 nix 包不用自己构建）。token 走 sops，
-# 经 ../mcp.nix 的表登记，各 harness 渲染。
+# TODOIST_API_KEY，要求 Node ≥ 24；发布的包自带构建好的 dist，打成 nix 包不用自己构建）。包在
+# ./_todoist-mcp/package.nix（`pkgs.callPackage ./_todoist-mcp/package.nix { }`，可执行文件是
+# bin/todoist-mcp），打包方式、取舍与升级步骤写在那个文件开头。token 走 sops，经 ../mcp.nix 的表登记，
+# 各 harness 渲染。
 #
 # 发到哪些机器：由 entity 显式 include，现在是 Enten、Magatsumi、Kumeyuri、Tobimune。Todoist 的个人
 # API token 是全账号权限、一个账号只有一个，不能限定项目或只读；turbo-ai 是公司集群，home 在节点本机盘、
@@ -51,18 +53,11 @@
 # （它把「移到 60-Archive/」当成停止同步、不改 Todoist），但删笔记不是。提交由用户发话再做。
 #
 # 第 1 段：Infra 下线同步
-# TODO: 删掉 trait/service/sync/ 下的 todoist.nix、todoist-sync.py、todoist-sync-test.py；Tobimune 的
-#   includes 里把 service.sync.todoist 换成 service.sync.obsidian（无界面 Obsidian Sync 保留：Tobimune
-#   因它才对 Notes 可写，agent 要就地写 Task 笔记）。`infra service` 与控制接口保留，只剩 obsidian 一项。
-# TODO: 改掉仍在提 Todoist 同步的注释：service/sync/sync.nix（「问」下的子节点列表）、
-#   service/sync/obsidian.nix（「给谁用」那一段，改成给在后台或由 agent 读写 Notes 的场景）、
-#   trait/service/service.nix、trait/cli/service/、README.md 的设备表；用 grep -ri todoist 兜底。
 # TODO: Tobimune 上 switch 后确认 todoist-sync 的 timer 与 service 都没了，清掉本机状态
 #   ~/.local/state/infra/todoist-sync/ 与 ~/.config/infra/todoist-token。
 #
 # 第 2 段：Infra 接入 MCP
 # TODO: 实现 ../mcp.nix 的表与 Claude、Codex 两个 harness 的渲染（见那里的 TODO）。
-# TODO: 打包 @todoist/mcp（锁版本，对齐时是 26.4.3；确认发布包里确有 dist/main.js）。
 # TODO: 把 service/sync/todoist-secrets.yaml 搬到本目录（密文不用重新加密，.sops.yaml 的路径规则要核对），
 #   在这里声明 sops secret 并往表里登记 todoist：启动包装脚本从 token 文件读出 TODOIST_API_KEY。
 # TODO: Enten、Magatsumi、Kumeyuri、Tobimune 显式 include ai.mcp.todoist；README.md 的设备表同步。
