@@ -2,7 +2,7 @@
 #
 # 问：这台机器常驻提供什么？
 #   remote/  sunshine / rustdesk
-#   sync/    与外部系统保持同步：Notes ↔ Todoist；只由一台机器 include
+#   sync/    与外部系统保持同步：Notes ↔ Obsidian Sync 的远程库；由 entity 显式 include
 #   预留：container.nix（docker / podman daemon）、storage/（syncthing / nfs / samba）、web/、media/、
 #         monitor/、backup/
 { den, ... }:

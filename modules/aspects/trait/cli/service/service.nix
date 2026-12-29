@@ -1,12 +1,12 @@
 # 提供：`infra service`——查看本仓实现的常驻服务的状态，暂停、恢复、在前台试跑一轮、看日志、放行。
-# 服务本身（单元、程序与规则）属于各服务自己的 trait（如 trait/service/sync/todoist.nix）。
+# 服务本身（单元、程序与规则）属于各服务自己的 trait（如 trait/service/sync/obsidian.nix）。
 #
 #   infra service status [名字]         是否暂停、是否在运行、最近一轮的结果和输出；不带名字则全部
 #   infra service start <名字>          删掉暂停标记并启动
 #   infra service stop <名字>           写暂停标记并停掉它的单元；重启与 switch 之后仍然停着
 #   infra service run <名字> [参数…]    在前台跑一轮，参数交给服务程序（如 --dry-run）；暂停时也能跑
 #   infra service log <名字> [参数…]    journalctl，默认最近 50 行；参数交给 journalctl（如 -f）
-#   infra service confirm <名字>        服务自己停下来等人确认时放行（如 todoist 的防误删闸）
+#   infra service confirm <名字>        服务自己停下来等人确认时放行；现在没有服务用到
 #
 # 只作用于本机，没有跨机器转发：从别的机器用 ssh 调用。
 #
