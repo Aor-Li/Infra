@@ -41,7 +41,7 @@
 # API token 是全账号权限、一个账号只有一个，不能限定项目或只读；turbo-ai 是公司集群，home 在节点本机盘、
 # 账号目录在共享盘，所以先不发。
 #
-# 预期的使用流程（还没打通，见计划第 4 段）：
+# 预期的使用流程（还没打通，见计划第 5 段）：
 #   建立  在任意一台机器的 harness 里让 agent 经 MCP 建任务。
 #   进行  在某台机器备好工作环境，让 agent 经 MCP 认领任务；执行中 agent 自己按情况更新进度。用户要求
 #         记录某些信息时，agent 在同一台机器的 Notes 里建 Task 笔记并与任务互相链接——所以那台机器要
@@ -63,38 +63,56 @@
 #
 # ── 计划 ──────────────────────────────────────────────────────────────────────────────────────
 #
-# 顺序有讲究：先停同步（第 1 段），之后归档笔记、整理 Todoist 才不会被脚本干扰。归档本身对旧脚本是安全的
-# （它把「移到 60-Archive/」当成停止同步、不改 Todoist），但删笔记不是。提交由用户发话再做。
+# 2026-12-29 核对过一次实际状态，计划按核对结果重排。顺序有讲究：先停旧同步（第 1 段），之后才能删笔记、
+# 整理 Todoist；先整理 Todoist（第 3 段）再改 Notes（第 4 段），因为归分区、贴标签要读笔记现在的 status 与
+# project。提交由用户发话再做。
 #
-# 第 1 段：Infra 下线同步
-# TODO: Tobimune 上 switch 后确认 todoist-sync 的 timer 与 service 都没了。
+# 第 1 段：停掉 Tobimune 上的旧同步（最先做）
+# WARN: 旧同步在 Tobimune 上还在跑（那台的 Infra 已 pull 到 main，但还没 switch 成功）。Notes 里删掉 12 篇 Task 之后，
+#   它每轮都要删 6 条 Todoist 任务，被「单轮删除超过 3 项」的闸门拦住、整轮暂停。停掉之前不要运行
+#   `infra service confirm todoist`，也不要再删 Task 笔记（一次删 3 篇以内不过闸门，会直接删任务）。
+# TODO: Tobimune 上 switch。2026-12-29 晚从 Kumeyuri 经 ssh 发起过一次 `nh os switch .`，离开时还在构建、
+#   没到问 sudo 密码那一步，是否完成没有确认——先看 /nix/var/nix/profiles/ 下 system 链接的日期和下一条。
+#   sudo 要密码，agent 经非交互 ssh 做不了，要用户在终端里跑。
+# NOTE: Tobimune 工作区有一处未提交的 desktop/shell/quickshell/dank/dms/outputs.kdl，是 DMS 自动生成的
+#   显示器配置，留着不动。
+# TODO: switch 后确认 todoist-sync 的 timer 与 service 都没了，obsidian-sync 仍是 active。
 # TODO: 清掉 Tobimune 的本机状态 ~/.local/state/infra/todoist-sync/ 与 ~/.config/infra/todoist-token。
 #
-# 第 2 段：Infra 接入 MCP
-# TODO: Enten 的 home 侧此前没有任何 sops secret：switch 前确认它有 ~/.config/sops/age/keys.txt。
-# TODO: 每台 switch 后在 Claude 与 Codex 里各验一次：能列出 Work 项目的任务。
+# 第 2 段：各台部署 MCP 并验证（四台都还没 switch 到带 MCP 的版本）
+# TODO: Kumeyuri switch，在 Claude 与 Codex 里各验一次：能列出 Work 项目的任务。
+# TODO: Tobimune 同上（随第 1 段的 switch 一起验）。
+# TODO: Enten 的 home 侧此前没有任何 sops secret：switch 前确认它有 ~/.config/sops/age/keys.txt，再同上验。
+# TODO: Magatsumi 同上。
+# NOTE: Enten 与 Magatsumi 从 Kumeyuri 经 ssh 连不上（一台解析不到主机名，一台超时），要到本机上做。
 # TODO: 对 update-tasks 实测改分区、贴标签、写描述、设优先级（对齐时只读过源码的参数表，没调过）。
 # TODO: 确认受管 Run 里是否出现了 todoist 这个 server。「受管 Run 要不要带 MCP」还没有决定（../mcp.nix 的
 #   TODO）；按启动说明带 Role 的受管 Run 应当两边都不带，其中 Claude 一侧没有实测（见那条 TODO）。
 #
-# 第 3 段：Notes 一侧（另一个仓，动手前把改动清单给用户确认）
-# TODO: 32-Task/ 下现有 25 篇 Task 笔记原样整批移到 60-Archive/，frontmatter 不改，只补
-#   `archived: 2026-12-29`；不合并进 Project 主文件。这是一次例外的手动重构：现行规则要求归档前是 done，
-#   这批里 21 篇不是，保留原状态是为了之后筛选时看得出哪些没做、哪些做到一半。Dashboard 与 Project 页的
-#   查询限定在 30-Work 下，不用改。
+# 第 3 段：Todoist 一次性整理（任一台 MCP 可用之后，与用户逐条过）
+# TODO: Work 项目改看板布局，建「待办 / 进行中 / 搁置」三个分区。
+# TODO: 笔记已删的 12 条任务逐条由用户决定去留（提交 Notes b43aff0 删的：4 篇 done、2 篇 paused、6 篇 todo，
+#   理由是对应工作暂时不做；其中 6 条就是旧同步想删的那批，另 6 条先查它们在 Todoist 里还在不在）。
+#   留下的归到「搁置」。
+# TODO: 笔记还在的 13 条任务：按笔记的 status 归到分区（todo → 待办，active → 进行中，paused → 搁置），
+#   按笔记的 project 贴归属标签（3 篇 project 为空，归属问用户），去掉 `active` 标签。
+# TODO: 上两条做完后删掉 `active` 标签本身。
+#
+# 第 4 段：Notes 一侧（另一个仓，动手前把改动清单给用户确认；必须在第 1 段之后）
+# NOTE: 原计划是 25 篇 Task 原样整批归档，实际改成了删 12 篇、留 13 篇在 32-Task/（12 篇 todo、1 篇 active，
+#   都带 todoist_id），60-Archive/ 是空的。
+# TODO: 与用户定这 13 篇的去留。按新设计笔记只是执行记录：没有过程内容的（多数 todo 属于这种）删掉，任务留在
+#   Todoist；有内容的留下，status 从 todo 改成 active 或 paused，并把笔记链接写进对应任务的描述。
 # TODO: 重写 00-System/Agents/lifecycles/task.md：建立与开做改成「任务在 Todoist，有过程要记时才建笔记，
 #   建时填 todoist_id 并把笔记链接写进任务描述」；去掉「从 Todoist 导入」；「一律归档不删除」的理由
-#   （删笔记会连带删 Todoist 任务）已不成立，改写；记下上一条的例外归档。
+#   （删笔记会连带删 Todoist 任务）已不成立，改写。
 # TODO: 改 00-System/Agents/specs/attribute.md：task 的 `status` 去掉 `todo`；`todoist_id` 改为建笔记时由人
-#   或 agent 填写；取消 `intake` 与 task 上的 `due`。模板、Dashboard 里对 `todo` 的处理一并核对。
+#   或 agent 填写；取消 `intake` 与 task 上的 `due`；补一条变更记录。
+# TODO: 同步改 30-Work/.spec/spec.md（status 与扩展属性两行）、30-Work/.spec/templates/Task-Template.md
+#   （初值 `status: todo`）、10-Dashboard/Dashboard.md 与 10-Dashboard/.spec/spec.md（对 `todo` 的分支与口径）。
+# TODO: Notes 提交后在 Tobimune 上 pull（那台的 git 还停在 adc3dd9；内容由 Obsidian Sync 传，git 只是账本）。
 #
-# 第 3 段后半：Todoist 一次性整理（MCP 可用之后，与用户逐条过）
-# TODO: Work 项目改看板布局，建「待办 / 进行中 / 搁置」三个分区。
-# TODO: 现有任务逐条由用户决定保留还是移除。保留的：按归档笔记的原 status 归到分区（todo → 待办，
-#   active → 进行中，paused → 搁置），按原 project 贴归属标签，去掉 `active` 标签，描述里链回归档笔记。
-# TODO: 上一条做完后删掉 `active` 标签本身。
-#
-# 第 4 段：打通使用流程（不急）
+# 第 5 段：打通使用流程（不急）
 # TODO: 定 agent 认领任务与自动更新进度的约定：认领怎么表示（移到「进行中」、加评论还是指派），进度写在
 #   哪（评论、子任务勾选还是描述），哪些改动要先问用户。定下来后决定它是 skill、Role 的说明还是 Notes 的
 #   lifecycle，以及受管 Run 要不要带 MCP（../mcp.nix 的 TODO）。
