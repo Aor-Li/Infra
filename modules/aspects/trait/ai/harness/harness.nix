@@ -3,6 +3,12 @@
 # Harness：agent 程序本体（claude、codex 等）。一个 harness 一个叶子。
 # 「Agent」一词留给「一个 Role 跑在一个 Harness 上的结果」，不用来指程序。
 #
+# 从要检查的工作目录执行 python3 <本目录>/inspect-context.py codex（或 claude）可复查日常入口。
+# Codex 输出 prompt-input 里的 skill 来源与工具名；Claude 用 SDK initialize 取得命令与 agent 名，
+# 因此不消耗模型回合。两者的插件缓存清单只说明文件存在，启用状态另看插件设置，hook 执行还取决于事件与信任。
+# 直接启动也会发现 Home Manager 以外的内容：本机 ~/.agents、用户设置、项目指令、账号同步内容。
+# 集群全局指令和 Codex 命令规则由 ../instructions/ 提供。
+#
 # 启动说明（aor.agent.launch.<harness>）：harness 把每个 Role 渲染成的启动方式，是它对受管 Run 的全部
 # 承诺。trait/ai/automation 把各 harness 的启动说明汇总成一张表，agentctl 只查表，不认识任何 harness。
 #   session.new / session.resume  新建与恢复会话的参数，{session} 是程序预定的会话编号
