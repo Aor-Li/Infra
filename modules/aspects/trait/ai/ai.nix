@@ -6,6 +6,7 @@
 #   role/     与 harness 无关的职责定义，一个 Role 一个叶子
 #   automation/  受管 Run：agentctl 程序与运行协议，术语与规则见 automation/automation.nix
 #   skill/    skill 来源的统一管理，一个来源一个叶子；各 harness 装的是同一份
+#   mcp/      MCP server 的统一声明，一个 server 一个叶子；还没实现，设计与计划见 mcp/mcp.nix
 #
 # prompt、插件等其余资产仍由各 harness 按自己默认的方式管理（如 Claude 的插件市场）。
 # Infra 只写它声明拥有的文件，不接管 harness 的整个配置目录——共享目录会让各家的私有写入与扫描规则
