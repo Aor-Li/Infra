@@ -25,7 +25,7 @@
 # 凭据是 sops 解出来的文件，内容不能进 nix store，所以表里登记的是文件路径（envFiles），由包装脚本在
 # 每次启动时读出、导出成环境变量再 exec。包装脚本在这一层生成（只读字段 wrapper），叶子只登记数据，
 # 各 harness 拿到的就是同一条不带参数、不带环境变量的最终命令。没有凭据的 server 也一律走包装脚本：
-# harness 一侧只有一种形状，Codex 合并配置时也不会留下旧的 args / env（见下）。
+# harness 一侧只有一种形状。
 # 被否：
 #   - 把 env 交给各 harness 自己的配置字段。凭据值会被写进 .mcp.json / config.toml。
 #   - home-manager 的 programs.mcp（它也有 envFiles 和同样的包装）。它由各 harness 的
@@ -39,6 +39,9 @@
 #
 # WARN: Codex 的 config.toml 是「只合并、不接管」：从表里去掉一个 server 之后，它在 config.toml 里的
 #   [mcp_servers.<名字>] 不会自动消失，要手工删掉。Claude 一侧随插件整体替换，没有这个问题。
+# WARN: 同理，config.toml 里同名的旧条目若手工写过 env（或 env_vars、cwd），合并后仍会留下，要手工删掉：
+#   合并是逐层叠加，表只能添键改键，写一张空表盖不掉旧键。args 是数组、整体替换，codex.nix 把它显式写成
+#   空数组清掉了。
 #
 # TODO: 受管 Run 是否带上 MCP、按 Role 开关还是全开，等 todoist.nix 的「agent 认领与推进任务」定了再决定；
 #   定之前受管 Run 的启动说明不动。按现在的启动说明，受管 Run 与日常会话共用配置（Claude 叠加在 ~/.claude
@@ -59,6 +62,15 @@
       secretFile = lib.types.addCheck lib.types.str (
         path: lib.hasPrefix "/" path && !lib.hasPrefix builtins.storeDir path
       );
+
+      # server 名会拼进 derivation 名，也是各 harness 配置里的键和工具名的一段。校验放在包装脚本的名字上
+      # 而不是表的类型上：每个 harness 都读 wrapper，报错里能写出是哪个名字。
+      wrapperName =
+        name:
+        assert lib.assertMsg (
+          builtins.match "[A-Za-z0-9_-]+" name != null
+        ) "aor.agent.mcp.${builtins.toJSON name}：server 名只能由字母、数字、_ 和 - 组成。";
+        "mcp-${name}";
 
       server =
         { name, config, ... }:
@@ -91,7 +103,7 @@
           };
 
           config.wrapper = toString (
-            pkgs.writeShellScript "mcp-${name}" (
+            pkgs.writeShellScript (wrapperName name) (
               ''
                 set -eu
               ''

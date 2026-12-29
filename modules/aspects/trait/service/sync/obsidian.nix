@@ -1,8 +1,9 @@
 # 提供：本机的 Notes 由官方无界面客户端常驻同步到 Obsidian Sync 的远程库，不依赖桌面 Obsidian 进程。
 #
-# 给在后台或由 agent 读写 Notes 的场景用（现在是 Tobimune：agent 在那里就地写 Task 笔记）：没有常驻的
-# Sync，读到的是旧笔记，写下的改动也传不出去。用的是 nixpkgs 的 obsidian-headless（命令 `ob`，公测中，
-# 需要 Sync 订阅）。nixos 一侧给用户开 linger：图形会话不在时（只有 ssh 进来的 agent）Sync 照常运行。
+# 给在后台或由 agent 读写 Notes 的场景用（如 agent 在那台机器上就地写 Task 笔记）：没有常驻的 Sync，
+# 读到的是旧笔记，写下的改动也传不出去。哪些机器 include 了它见仓库根 README.md 的设备表。用的是 nixpkgs
+# 的 obsidian-headless（命令 `ob`，公测中，需要 Sync 订阅）。nixos 一侧给用户开 linger：图形会话不在时
+# （只有 ssh 进来的 agent）Sync 照常运行。
 #
 # 官方文档要求同一台设备上桌面端的 Sync 与无界面 Sync 只用其一，同时开会产生数据冲突。所以 include 了
 # 本 aspect 的机器上，Notes 常驻仓只由无界面 Sync 维护，桌面 Obsidian 照常打开这个目录，但不连接远程库。
@@ -30,7 +31,7 @@
 #
 # 登录凭据与远程库的密钥由 `ob` 存在 ~/.config/obsidian-headless/（auth_token 与 sync/），不进 sops：
 # 登录要交互输入两步验证码，token 本来就得在本机生成；放 sops 只是多一处要轮换的副本。代价是重装这台
-# 机器后要重做上面的步骤。没登录时单元不启动（ConditionPathExists），依赖它的服务据此知道 Sync 不在。
+# 机器后要重做上面的步骤。没登录时单元不启动（ConditionPathExists）。
 #
 # 不同步 .obsidian 配置：无界面客户端默认会同步一组配置类别，而本库各设备同步哪些配置是登记过的
 # （devices.md 的表）。这台机器上桌面端已经不连远程库，配置由 git 带过来就够，无界面客户端只管笔记。

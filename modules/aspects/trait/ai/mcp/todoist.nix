@@ -1,7 +1,7 @@
 # 提供：agent 读写 Todoist 的 MCP server（官方本地版），以及它的 API token。
 #
-# 接入已实现（包、sops、登记、四台机器的 include），实机验收和后面几段还没做：按最后的「计划」逐段做，
-# 做完一行删一行，仍然成立的内容改写成说明留下。设计于 2026-12-29 对齐。
+# 前半是设计，后半是「计划」：计划逐段做，做完一行删一行，仍然成立的内容改写成说明留下。
+# 设计于 2026-12-29 对齐。
 #
 # ── 设计：任务管理以 Todoist 为准 ─────────────────────────────────────────────────────────────
 #
@@ -37,7 +37,7 @@
 # （空串也算存在），上游对空串按没设处理、用官方地址，所以钉空串既挡住 .env，又不用在这里抄一份官方地址。
 # 上游的 stdio 入口只读这两个变量；升级包之后要重新核对它读哪些环境变量。
 #
-# 发到哪些机器：由 entity 显式 include，现在是 Enten、Magatsumi、Kumeyuri、Tobimune。Todoist 的个人
+# 发到哪些机器：由 entity 显式 include，清单见仓库根 README.md 的设备表（「Todoist MCP」）。Todoist 的个人
 # API token 是全账号权限、一个账号只有一个，不能限定项目或只读；turbo-ai 是公司集群，home 在节点本机盘、
 # 账号目录在共享盘，所以先不发。
 #
@@ -48,7 +48,7 @@
 #         既有本 MCP、又对 Notes 可写。
 #
 # 被否：
-#   - Notes 的 Task 笔记与 Todoist 双向同步（2026-12-18 上线，本次下线；原实现在 git 历史的
+#   - Notes 的 Task 笔记与 Todoist 双向同步（2026-12-18 上线，2026-12-29 下线；原实现在 git 历史的
 #     trait/service/sync/todoist.nix）。任务由笔记派生，Todoist 里只有平铺的标题，描述、优先级、分区、
 #     子任务都用不上；无日期的任务没有像样的展示；子任务、重复任务、整理 bot 三块还要在 Notes 里重造一遍
 #     Todoist 原生就有的东西。
@@ -67,12 +67,15 @@
 # （它把「移到 60-Archive/」当成停止同步、不改 Todoist），但删笔记不是。提交由用户发话再做。
 #
 # 第 1 段：Infra 下线同步
-# TODO: Tobimune 上 switch 后确认 todoist-sync 的 timer 与 service 都没了，清掉本机状态
-#   ~/.local/state/infra/todoist-sync/ 与 ~/.config/infra/todoist-token。
+# TODO: Tobimune 上 switch 后确认 todoist-sync 的 timer 与 service 都没了。
+# TODO: 清掉 Tobimune 的本机状态 ~/.local/state/infra/todoist-sync/ 与 ~/.config/infra/todoist-token。
 #
 # 第 2 段：Infra 接入 MCP
-# TODO: 每台 switch 后在 Claude 与 Codex 里各验一次：能列出 Work 项目的任务。对 update-tasks 实测改分区、
-#   贴标签、写描述、设优先级（对齐时只读过源码的参数表，没调过）。
+# TODO: Enten 的 home 侧此前没有任何 sops secret：switch 前确认它有 ~/.config/sops/age/keys.txt。
+# TODO: 每台 switch 后在 Claude 与 Codex 里各验一次：能列出 Work 项目的任务。
+# TODO: 对 update-tasks 实测改分区、贴标签、写描述、设优先级（对齐时只读过源码的参数表，没调过）。
+# TODO: 确认受管 Run 里是否出现了 todoist 这个 server。「受管 Run 要不要带 MCP」还没有决定（../mcp.nix 的
+#   TODO），而受管 Run 与日常会话共用配置，现状可能已经是「全开」且带着全账号 token。
 #
 # 第 3 段：Notes 一侧（另一个仓，动手前把改动清单给用户确认）
 # TODO: 32-Task/ 下现有 25 篇 Task 笔记原样整批移到 60-Archive/，frontmatter 不改，只补
@@ -86,9 +89,10 @@
 #   或 agent 填写；取消 `intake` 与 task 上的 `due`。模板、Dashboard 里对 `todo` 的处理一并核对。
 #
 # 第 3 段后半：Todoist 一次性整理（MCP 可用之后，与用户逐条过）
-# TODO: Work 项目改看板布局，建「待办 / 进行中 / 搁置」三个分区；现有任务逐条由用户决定保留还是移除。
-#   保留的：按归档笔记的原 status 归到分区（todo → 待办，active → 进行中，paused → 搁置），按原 project
-#   贴归属标签，去掉 `active` 标签，描述里链回归档笔记。做完后删掉 `active` 标签本身。
+# TODO: Work 项目改看板布局，建「待办 / 进行中 / 搁置」三个分区。
+# TODO: 现有任务逐条由用户决定保留还是移除。保留的：按归档笔记的原 status 归到分区（todo → 待办，
+#   active → 进行中，paused → 搁置），按原 project 贴归属标签，去掉 `active` 标签，描述里链回归档笔记。
+# TODO: 上一条做完后删掉 `active` 标签本身。
 #
 # 第 4 段：打通使用流程（不急）
 # TODO: 定 agent 认领任务与自动更新进度的约定：认领怎么表示（移到「进行中」、加评论还是指派），进度写在
@@ -96,14 +100,17 @@
 #   lifecycle，以及受管 Run 要不要带 MCP（../mcp.nix 的 TODO）。
 # TODO: 在 Notes 的 lifecycles/task.md 写下 agent 建 Task 笔记并与任务互相链接的步骤（从任务读归属、
 #   跑关联检查、笔记命名、链接的格式）。
-# TODO: turbo-ai 怎么拿到 Todoist：单独的 Todoist 账号、经个人机器中转、还是改用托管版的 OAuth；同时它对
-#   Notes 只读，在那里执行的任务的记录写到哪也要一起定。
+# TODO: turbo-ai 怎么拿到 Todoist：单独的 Todoist 账号、经个人机器中转、还是改用托管版的 OAuth。
+# TODO: turbo-ai 对 Notes 只读，在那里执行的任务的记录写到哪；与上一条一起定。
 # TODO: 补一个只读的核对命令（列出 todoist_id 对应的任务已完成、笔记却不是 done 的），放 `infra` 下；
 #   等漂移真的成为麻烦再做。
 { den, ... }:
 {
   den.aspects.ai.mcp.todoist = {
-    includes = [ den.aspects.security.secrets ];
+    includes = [
+      den.aspects.ai.mcp
+      den.aspects.security.secrets
+    ];
 
     homeManager =
       {
@@ -119,7 +126,6 @@
         sops.secrets.${secret} = {
           sopsFile = ./todoist-secrets.yaml;
           key = "token";
-          mode = "0400";
         };
 
         aor.agent.mcp.todoist = {

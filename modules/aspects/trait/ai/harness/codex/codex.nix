@@ -213,7 +213,10 @@
             "-c"
             "developer_instructions=${literal (builtins.toJSON text)}"
           ]
-          ++ lib.optionals (!read) [ "--add-dir" "{run_dir}" ]
+          ++ lib.optionals (!read) [
+            "--add-dir"
+            "{run_dir}"
+          ]
           ++ lib.optionals read readOnly
           ++ lib.optionals (role.approval == "ask") [
             "-a"
@@ -282,7 +285,8 @@
           };
         }
         # 表与包装脚本见 ../../mcp/mcp.nix；表为空时不写 mcp_servers 这个键。每项只有一条命令，args 显式写成
-        # 空表：合并是按键叠加，同名的旧条目里若有 args 会留下来。合并也删不掉条目，见 mcp.nix 的 WARN。
+        # 空数组：合并是按键叠加，同名的旧条目里若有 args 会留下来。旧条目的 env 用同样的办法清不掉（空表
+        # 盖不掉旧键），所以这里不写；合并也删不掉条目。两条都见 mcp.nix 的 WARN。
         // lib.optionalAttrs (config.aor.agent.mcp != { }) {
           mcp_servers = lib.mapAttrs (_: server: {
             command = server.wrapper;

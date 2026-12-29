@@ -4,7 +4,7 @@
 #   infra service status [名字]         是否暂停、是否在运行、最近一轮的结果和输出；不带名字则全部
 #   infra service start <名字>          删掉暂停标记并启动
 #   infra service stop <名字>           写暂停标记并停掉它的单元；重启与 switch 之后仍然停着
-#   infra service run <名字> [参数…]    在前台跑一轮，参数交给服务程序（如 --dry-run）；暂停时也能跑
+#   infra service run <名字> [参数…]    在前台跑一轮，参数交给服务程序；暂停时也能跑；现在没有服务用到
 #   infra service log <名字> [参数…]    journalctl，默认最近 50 行；参数交给 journalctl（如 -f）
 #   infra service confirm <名字>        服务自己停下来等人确认时放行；现在没有服务用到
 #
@@ -49,9 +49,9 @@
               (control "status" "是否暂停、是否在运行、最近的结果；不带名字则全部")
               (control "start" "恢复运行：删掉暂停标记并启动")
               (control "stop" "持久暂停：重启与 switch 之后仍然停着，直到 start")
-              (control "run" "在前台跑一轮，参数交给服务程序（如 --dry-run）")
+              (control "run" "在前台跑一轮，参数交给服务程序")
               (control "log" "看日志，参数交给 journalctl（如 -f）")
-              (control "confirm" "服务停下来等人确认时放行（如防误删的闸）")
+              (control "confirm" "服务停下来等人确认时放行")
             ];
           }
       );
