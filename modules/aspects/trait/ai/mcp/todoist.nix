@@ -18,8 +18,10 @@
 # 优先级排先后；日期只留给真有期限的任务，不为了让任务显示出来而硬填。
 #
 # 接入方式：官方的本地版 server（npm 包 @todoist/mcp，命令 todoist-mcp，stdio，读环境变量
-# TODOIST_API_KEY，要求 Node ≥ 24；发布的包自带构建好的 dist，打成 nix 包不用自己构建）。token 走 sops，
-# 经 ../mcp.nix 的表登记，各 harness 渲染。
+# TODOIST_API_KEY，要求 Node ≥ 24；发布的包自带构建好的 dist，打成 nix 包不用自己构建）。包在
+# ./_todoist-mcp/package.nix（`pkgs.callPackage ./_todoist-mcp/package.nix { }`，可执行文件是
+# bin/todoist-mcp），打包方式、取舍与升级步骤写在那个文件开头。token 走 sops，经 ../mcp.nix 的表登记，
+# 各 harness 渲染。
 #
 # 发到哪些机器：由 entity 显式 include，现在是 Enten、Magatsumi、Kumeyuri、Tobimune。Todoist 的个人
 # API token 是全账号权限、一个账号只有一个，不能限定项目或只读；turbo-ai 是公司集群，home 在节点本机盘、
@@ -62,7 +64,6 @@
 #
 # 第 2 段：Infra 接入 MCP
 # TODO: 实现 ../mcp.nix 的表与 Claude、Codex 两个 harness 的渲染（见那里的 TODO）。
-# TODO: 打包 @todoist/mcp（锁版本，对齐时是 26.4.3；确认发布包里确有 dist/main.js）。
 # TODO: 把 service/sync/todoist-secrets.yaml 搬到本目录（密文不用重新加密，.sops.yaml 的路径规则要核对），
 #   在这里声明 sops secret 并往表里登记 todoist：启动包装脚本从 token 文件读出 TODOIST_API_KEY。
 # TODO: Enten、Magatsumi、Kumeyuri、Tobimune 显式 include ai.mcp.todoist；README.md 的设备表同步。
