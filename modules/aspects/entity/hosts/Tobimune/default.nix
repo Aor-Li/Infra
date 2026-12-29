@@ -49,6 +49,7 @@
     den.aspects.service.remote.sunshine
     # 无界面 Obsidian Sync：agent 在这台上就地读写 Notes 靠它传出去；查看与暂停用 `infra service`
     den.aspects.service.sync.obsidian
+    den.aspects.ai.mcp.todoist
   ];
 
   den.aspects.Tobimune.nixos =

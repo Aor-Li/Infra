@@ -21,8 +21,9 @@
 #     还要把 tarball 里的 devDependencies 删掉才能与锁文件对上，并且多维护一个 hash。
 #   - 上游的另一个命令 todoist-mcp-http（HTTP 传输）不导出：这里只用 stdio。
 #
-# NOTE: main.js 启动时会用 dotenv 读当前目录的 .env（不覆盖已有的环境变量）。启动包装脚本总是自己设置
-#   TODOIST_API_KEY，所以不受影响；但 TODOIST_BASE_URL 之类没设的变量会被工作目录里的 .env 填上。
+# NOTE: main.js 启动时会用 dotenv 读当前目录的 .env（不覆盖已有的环境变量），它读的 TODOIST_API_KEY 与
+#   TODOIST_BASE_URL 没设时会被工作目录里的 .env 填上。所以 ../todoist.nix 登记时两个都设了（理由在那里）；
+#   直接运行本包则不受保护。
 {
   lib,
   stdenvNoCC,

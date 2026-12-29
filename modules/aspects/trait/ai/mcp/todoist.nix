@@ -1,7 +1,7 @@
 # 提供：agent 读写 Todoist 的 MCP server（官方本地版），以及它的 API token。
 #
-# 还没实现：本文件现在只有设计与计划（2026-12-29 对齐），按最后的「计划」逐段做，做完一行删一行，
-# 仍然成立的内容改写成说明留下。
+# 接入已实现（包、sops、登记、四台机器的 include），实机验收和后面几段还没做：按最后的「计划」逐段做，
+# 做完一行删一行，仍然成立的内容改写成说明留下。设计于 2026-12-29 对齐。
 #
 # ── 设计：任务管理以 Todoist 为准 ─────────────────────────────────────────────────────────────
 #
@@ -19,9 +19,23 @@
 #
 # 接入方式：官方的本地版 server（npm 包 @todoist/mcp，命令 todoist-mcp，stdio，读环境变量
 # TODOIST_API_KEY，要求 Node ≥ 24；发布的包自带构建好的 dist，打成 nix 包不用自己构建）。包在
-# ./_todoist-mcp/package.nix（`pkgs.callPackage ./_todoist-mcp/package.nix { }`，可执行文件是
-# bin/todoist-mcp），打包方式、取舍与升级步骤写在那个文件开头。token 走 sops，经 ../mcp.nix 的表登记，
-# 各 harness 渲染。
+# ./_todoist-mcp/package.nix，打包方式、取舍与升级步骤写在那个文件开头。本文件把它登记进 ../mcp.nix 的表，
+# Claude 与 Codex 各自渲染；harness 启动的是表生成的包装脚本，它每次启动时从 sops 解出的文件读 token。
+#
+# token：Todoist 设置 → 集成 → 开发者里的 API token，放同目录 todoist-secrets.yaml 的 `token` 字段，
+# 用 aor 的个人 age key 加密（各台机器 home 侧共用这一把，所以多发一台不用重新加密）：
+#
+#   sops --config modules/aspects/trait/security/secrets/.sops.yaml \
+#     modules/aspects/trait/ai/mcp/todoist-secrets.yaml
+#
+# 解密后的文件留在 sops-nix 的默认位置，不另设固定路径：读它的只有包装脚本，路径从 config 里取。
+# Linux 上它由登录时的 sops-nix.service 解出；文件不在或为空时包装脚本报错退出，harness 里看到的是
+# server 启动失败。在 Todoist 里重置 token 后改密文、各台 switch 即可，包装脚本每次启动都重新读。
+#
+# TODOIST_BASE_URL 钉成空串：server 把 token 发到这个地址，而上游 main.js 启动时会用 dotenv 读工作目录的
+# .env——harness 在哪个仓里启动，那个仓的 .env 就能把全账号 token 引到别处。dotenv 不覆盖已经存在的变量
+# （空串也算存在），上游对空串按没设处理、用官方地址，所以钉空串既挡住 .env，又不用在这里抄一份官方地址。
+# 上游的 stdio 入口只读这两个变量；升级包之后要重新核对它读哪些环境变量。
 #
 # 发到哪些机器：由 entity 显式 include，现在是 Enten、Magatsumi、Kumeyuri、Tobimune。Todoist 的个人
 # API token 是全账号权限、一个账号只有一个，不能限定项目或只读；turbo-ai 是公司集群，home 在节点本机盘、
@@ -57,10 +71,6 @@
 #   ~/.local/state/infra/todoist-sync/ 与 ~/.config/infra/todoist-token。
 #
 # 第 2 段：Infra 接入 MCP
-# TODO: 实现 ../mcp.nix 的表与 Claude、Codex 两个 harness 的渲染（见那里的 TODO）。
-# TODO: 把 service/sync/todoist-secrets.yaml 搬到本目录（密文不用重新加密，.sops.yaml 的路径规则要核对），
-#   在这里声明 sops secret 并往表里登记 todoist：启动包装脚本从 token 文件读出 TODOIST_API_KEY。
-# TODO: Enten、Magatsumi、Kumeyuri、Tobimune 显式 include ai.mcp.todoist；README.md 的设备表同步。
 # TODO: 每台 switch 后在 Claude 与 Codex 里各验一次：能列出 Work 项目的任务。对 update-tasks 实测改分区、
 #   贴标签、写描述、设优先级（对齐时只读过源码的参数表，没调过）。
 #
@@ -90,4 +100,33 @@
 #   Notes 只读，在那里执行的任务的记录写到哪也要一起定。
 # TODO: 补一个只读的核对命令（列出 todoist_id 对应的任务已完成、笔记却不是 done 的），放 `infra` 下；
 #   等漂移真的成为麻烦再做。
-{ }
+{ den, ... }:
+{
+  den.aspects.ai.mcp.todoist = {
+    includes = [ den.aspects.security.secrets ];
+
+    homeManager =
+      {
+        config,
+        lib,
+        pkgs,
+        ...
+      }:
+      let
+        secret = "ai/mcp/todoist/api-key";
+      in
+      {
+        sops.secrets.${secret} = {
+          sopsFile = ./todoist-secrets.yaml;
+          key = "token";
+          mode = "0400";
+        };
+
+        aor.agent.mcp.todoist = {
+          command = lib.getExe (pkgs.callPackage ./_todoist-mcp/package.nix { });
+          env.TODOIST_BASE_URL = "";
+          envFiles.TODOIST_API_KEY = config.sops.secrets.${secret}.path;
+        };
+      };
+  };
+}

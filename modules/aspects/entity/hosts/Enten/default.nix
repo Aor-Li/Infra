@@ -20,6 +20,7 @@
       den.aspects.app
       den.aspects.dev.editor.vscode
       den.aspects.service.remote.sunshine
+      den.aspects.ai.mcp.todoist
     ];
 
     nixos = {
