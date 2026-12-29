@@ -1,8 +1,8 @@
 # 提供：本机的 Notes 由官方无界面客户端常驻同步到 Obsidian Sync 的远程库，不依赖桌面 Obsidian 进程。
 #
-# 给要在后台读写 Notes 的服务用（现在是 todoist.nix，它 include 本 aspect）：没有常驻的 Sync，后台服务
-# 读到的是旧笔记，写下的改动也传不出去。用的是 nixpkgs 的 obsidian-headless（命令 `ob`，公测中，需要
-# Sync 订阅）。
+# 给在后台或由 agent 读写 Notes 的场景用（现在是 Tobimune：agent 在那里就地写 Task 笔记）：没有常驻的
+# Sync，读到的是旧笔记，写下的改动也传不出去。用的是 nixpkgs 的 obsidian-headless（命令 `ob`，公测中，
+# 需要 Sync 订阅）。nixos 一侧给用户开 linger：图形会话不在时（只有 ssh 进来的 agent）Sync 照常运行。
 #
 # 官方文档要求同一台设备上桌面端的 Sync 与无界面 Sync 只用其一，同时开会产生数据冲突。所以 include 了
 # 本 aspect 的机器上，Notes 常驻仓只由无界面 Sync 维护，桌面 Obsidian 照常打开这个目录，但不连接远程库。
@@ -39,10 +39,18 @@
 #
 # 健康的判据只有「单元在运行」：`ob sync --continuous` 断线后自己重连，进程退出由 systemd 重启。
 # 它连着但卡住不传的情况这里看不出来，`ob sync-status --path <Notes 路径>` 可以人工看。
-{ den, ... }:
+{ den, lib, ... }:
 {
   den.aspects.service.sync.obsidian = {
     includes = [ den.aspects.service.sync ];
+
+    nixos =
+      { host, ... }:
+      {
+        users.users = lib.genAttrs (lib.attrNames host.users) (_: {
+          linger = true;
+        });
+      };
 
     homeManager =
       {

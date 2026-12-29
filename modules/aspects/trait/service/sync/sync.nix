@@ -1,8 +1,7 @@
 # 问：在哪两个系统之间保持同步？
 #   obsidian.nix  本机的 Notes ↔ Obsidian Sync 的远程库（无界面客户端）
-#   todoist.nix   Notes 的 Task 笔记 ↔ Todoist；include 了 obsidian.nix
 #
-# 不在这里汇总 includes：同步服务只能在一台机器上跑，由 entity 显式 include 叶子。
+# 不在这里汇总 includes：同步服务不是每台机器都跑，由 entity 显式 include 叶子。
 #
 # 这一层共享的是控制接口 aor.control.service（术语见 trait/cli/cli.nix）：本仓实现的常驻服务在这里登记
 # 自己，`infra service` 读这张表做查看与启停。它是一张表而不是单个值，所以类型是 attrsOf、默认为空，

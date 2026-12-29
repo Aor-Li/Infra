@@ -53,12 +53,6 @@
 # （它把「移到 60-Archive/」当成停止同步、不改 Todoist），但删笔记不是。提交由用户发话再做。
 #
 # 第 1 段：Infra 下线同步
-# TODO: 删掉 trait/service/sync/ 下的 todoist.nix、todoist-sync.py、todoist-sync-test.py；Tobimune 的
-#   includes 里把 service.sync.todoist 换成 service.sync.obsidian（无界面 Obsidian Sync 保留：Tobimune
-#   因它才对 Notes 可写，agent 要就地写 Task 笔记）。`infra service` 与控制接口保留，只剩 obsidian 一项。
-# TODO: 改掉仍在提 Todoist 同步的注释：service/sync/sync.nix（「问」下的子节点列表）、
-#   service/sync/obsidian.nix（「给谁用」那一段，改成给在后台或由 agent 读写 Notes 的场景）、
-#   trait/service/service.nix、trait/cli/service/、README.md 的设备表；用 grep -ri todoist 兜底。
 # TODO: Tobimune 上 switch 后确认 todoist-sync 的 timer 与 service 都没了，清掉本机状态
 #   ~/.local/state/infra/todoist-sync/ 与 ~/.config/infra/todoist-token。
 #
