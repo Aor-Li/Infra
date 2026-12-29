@@ -81,7 +81,7 @@ def main():
                     config = tomllib.load(file)
                 plugins.update(config.get("plugins", {}))
                 servers.update(config.get("mcp_servers", {}))
-        plugins.difference_update(("_default", "program-status@infra", "managed-run@infra"))
+        plugins.difference_update(("_default", "program-status@infra", "managed-run@infra", "rex@infra"))
         # 整表 TOML 可表达含点的名字；-c 的左侧键不解析引号。
         for field, names in (("plugins", plugins), ("mcp_servers", servers)):
             if names:

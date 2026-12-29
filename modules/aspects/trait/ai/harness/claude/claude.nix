@@ -62,11 +62,23 @@
         } $out/hooks/hooks.json
       '';
 
+      # personal plugin 与 skill 共用 skills/ 目录，不能也叫 rex。
+      rex = config.aor.rexIntegration or null;
+      rexPlugin = pkgs.runCommand "claude-rex-hooks-plugin" { } ''
+        install -Dm644 ${
+          pkgs.writers.writeJSON "plugin.json" {
+            name = "rex-hooks";
+            description = "Rex terminal context";
+          }
+        } $out/.claude-plugin/plugin.json
+        install -Dm644 ${rex}/claude.json $out/hooks/hooks.json
+      '';
+
       # ── 受管 Run 的启动说明（格式见 ../harness.nix）─────────────────────────────────────────────
       # Role 经启动参数叠加到用户日常的 ~/.claude 上，命令用 PATH 里的 claude，与日常使用是同一个。
       # 实测（2026-12-10，Claude Code 2.1.337）：
       #   - --settings 与用户级、项目级 settings 的列表项是合并，不是覆盖：deny 规则和 hook 三处同时生效。
-      #     因此用户级的 hook 压不住（含 Rex 装的 SessionStart 恢复上报）。
+      #     因此用户级的 hook 压不住。
       #   - --plugin-dir 叠加的插件里，标了 disable-model-invocation 的 skill 可以用 /infra:<名字> 触发。
       #   - 后台命令的完成通知在叠加下正常；--session-id 预定后用 --resume 加同样的叠加参数可以接回，
       #     叠加的规则、hook、插件在恢复后仍然生效。
@@ -211,6 +223,7 @@
         # 来源见 ../../skill/，各 harness 装的是同一份。
         skills = config.aor.agent.skills;
         plugins.program-status = programStatusPlugin;
+        plugins.rex-hooks = lib.mkIf (rex != null) rexPlugin;
       };
     };
 }

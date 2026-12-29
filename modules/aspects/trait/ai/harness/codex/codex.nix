@@ -22,7 +22,7 @@
       # Codex 只把主对话报给终端（OSC 7501 根记录），一轮结束就显示完成；这组 hook 把子 agent
       # 与跑得久的命令（含后台 terminal）补报成子记录，Rex 等终端据此继续显示运行中。
       # 同一组 hook 还用 OSC 7577 上报 `codex resume <会话 id>`，Rex server 重启后据此把会话接回来
-      # （Claude Code 由 `rex skill setup` 装的 hook 上报，不需要这里管）。
+      # （Claude Code 由 Rex 插件上报）。
       programStatus = pkgs.writers.writePython3Bin "codex-program-status" {
         flakeIgnore = [ "E501" ];
       } (builtins.readFile ./program-status/codex-program-status.py);
@@ -244,10 +244,11 @@
         };
 
       # 不用 programs.codex.plugins：它把个人 marketplace 写到 ~/.agents/plugins/marketplace.json，
-      # 而集群机器上 ~/.agents 是指向共享目录 /nfs/aor/agents 的软链。这里改成一个放在 store
+      # 为了与用户自行安装的插件隔离，这里改成一个放在 store
       # 里的本地 marketplace，config.toml 只登记它的路径；插件按 Codex 的安装布局复制进
       # plugins/cache/<marketplace>/<plugin>/local（本地插件的版本目录固定叫 local，有它时优先于其它版本目录）。
       marketplaceName = "infra";
+      rex = config.aor.rexIntegration or null;
       plugins = [
         {
           name = "managed-run";
@@ -257,7 +258,20 @@
           name = "program-status";
           source = programStatusPlugin;
         }
-      ];
+      ]
+      ++ lib.optional (rex != null) {
+        name = "rex";
+        source = pkgs.runCommand "codex-plugin-rex" { } ''
+          install -Dm644 ${
+            pkgs.writers.writeJSON "plugin.json" {
+              name = "rex";
+              version = "0.1.0";
+              description = "Rex terminal context";
+            }
+          } $out/.codex-plugin/plugin.json
+          install -Dm644 ${rex}/codex.json $out/hooks/hooks.json
+        '';
+      };
       marketplace = pkgs.runCommand "codex-marketplace-${marketplaceName}" { } ''
         mkdir -p $out/plugins
         ${lib.concatMapStrings (plugin: ''
@@ -292,6 +306,7 @@
         marketplaces.${marketplaceName} = marketplace;
         settings.plugins = {
           "program-status@${marketplaceName}".enabled = true;
+          "rex@${marketplaceName}".enabled = rex != null;
           "managed-run@${marketplaceName}".enabled = false;
         };
         # config.toml 里有 Codex 自己写的状态（hook 信任记录、项目信任等），只合并、不接管

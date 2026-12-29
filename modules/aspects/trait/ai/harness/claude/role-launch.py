@@ -27,7 +27,7 @@ def main():
             plugins.add(read_json(manifest).get("name", folder.name) + "@skills-dir")
     settings["enabledPlugins"] = {
         plugin: False for plugin in sorted(plugins)
-        if not plugin.endswith("@builtin") and plugin != "program-status@skills-dir"
+        if not plugin.endswith("@builtin") and plugin not in ("program-status@skills-dir", "rex-hooks@skills-dir")
     }
     args[index] = json.dumps(settings)
     os.execvp(program, [program, *args])
