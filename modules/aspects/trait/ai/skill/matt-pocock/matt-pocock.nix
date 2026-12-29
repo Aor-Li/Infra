@@ -23,7 +23,7 @@
       overrides = {
         domain-modeling = {
           path = ./domain-modeling;
-          upstream = "c1cf38fd901313bbb06faaf28d245810ae290015fe98eb87f6f112912123b09c";
+          upstream = "01322c48a81d7bec61579a94b8f7338c5caf05ce16d5fe9a437603a02a2ffff7";
         };
       };
 
