@@ -2,6 +2,7 @@
 #
 # 问：AI 能力的哪一部分？
 #   harness/  agent 程序本体，一个 harness 一个叶子
+#   instructions/  集群共享的全局指令，由实体显式 include
 #   account/  订阅账号：日常默认登录的切换，以及受管 Run 点名使用的具名账号
 #   role/     与 harness 无关的职责定义，一个 Role 一个叶子
 #   automation/  受管 Run：agentctl 程序与运行协议，术语与规则见 automation/automation.nix

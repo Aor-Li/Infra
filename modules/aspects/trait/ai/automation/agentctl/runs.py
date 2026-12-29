@@ -419,10 +419,11 @@ def enter(ctx, job, run):
             record["status"] = "interrupted"
         rdir = run_dir(job, run)
         cwd = rdir if spec["cwd"] == "run_dir" else Path(record["workdir"])
+        prefix = spec.get("commandPrefix", entry.get("commandPrefix", []))
         argv = wrap + launch.executable(ctx, record, acct, cwd, launch.command(
             entry, record["role"], session=session, resume=not first,
             prompt=record["prompt"] if first else None,
-            root=str(root), workdir=record["workdir"], run_dir=str(rdir)))
+            root=str(root), workdir=record["workdir"], run_dir=str(rdir)), prefix)
         record["launched"] = True
         record["proc"] = jobs.this_process(ctx)
         if ctx.environ.get("REX_BLOCK"):

@@ -44,8 +44,9 @@
 #   空数组清掉了。
 #
 # TODO: 受管 Run 是否带上 MCP、按 Role 开关还是全开，等 todoist.nix 的「agent 认领与推进任务」定了再决定；
-#   定之前受管 Run 的启动说明不动。按现在的启动说明，受管 Run 与日常会话共用配置（Claude 叠加在 ~/.claude
-#   上，Codex 的账号目录共用 config.toml），所以表里的 server 预计在受管 Run 里也会出现——没有实测。
+#   定之前受管 Run 的启动说明不动。按现在的启动说明，带 Role 的受管 Run 两边都在关 MCP：Codex 由
+#   ../harness/codex/managed-home.py 把 config.toml 里登记的 server 逐个 enabled=false；Claude 带
+#   --strict-mcp-config，但表里的 server 是经 personal plugin 进来的，这个开关挡不挡得住没有实测。
 { den, ... }:
 {
   den.aspects.ai.mcp.homeManager =

@@ -61,7 +61,11 @@
         # 名字都是 ASCII，按字符数补空格即可对齐
         pad = width: s: s + lib.strings.replicate (lib.max 0 (width - lib.stringLength s)) " ";
         widest = xs: lib.foldl' lib.max 0 (map lib.stringLength xs);
-        rows = items: lib.concatMapStringsSep "\n" (it: "  ${pad (widest (map (i: i.name) items)) it.name}  ${it.about}") items;
+        rows =
+          items:
+          lib.concatMapStringsSep "\n" (
+            it: "  ${pad (widest (map (i: i.name) items)) it.name}  ${it.about}"
+          ) items;
 
         topHelp = ''
           infra：Nix Infra 配置仓提供的命令行工具
@@ -72,7 +76,12 @@
         + lib.optionalString (usable != { }) ''
 
           领域：
-          ${rows (lib.mapAttrsToList (name: d: { inherit name; inherit (d) about; }) usable)}
+          ${rows (
+            lib.mapAttrsToList (name: d: {
+              inherit name;
+              inherit (d) about;
+            }) usable
+          )}
         ''
         + lib.optionalString (unusable != { }) ''
 
@@ -121,6 +130,14 @@
                 ${lib.concatMapStrings (a: ''
                   ${a.name})
                     shift
+                    ${lib.optionalString (a.execOnFlag != null) ''
+                      for arg in "$@"; do
+                        case "$arg" in
+                          --) break ;;
+                          ${lib.escapeShellArg a.execOnFlag}) exec ${lib.escapeShellArgs a.run} "$@" ;;
+                        esac
+                      done
+                    ''}
                     ${lib.optionalString (!a.stay) "exec "}${lib.escapeShellArgs a.run} "$@"
                     ;;
                 '') d.actions}
@@ -206,6 +223,11 @@
                           type = lib.types.listOf lib.types.str;
                           description = "要执行的命令行（可执行文件的 store 路径 + 固定参数）；用户给的参数接在后面。";
                         };
+                        execOnFlag = lib.mkOption {
+                          type = lib.types.nullOr lib.types.str;
+                          default = null;
+                          description = "stay 动作在 -- 之前遇到此开关时直接 exec，让原生程序接管终端。";
+                        };
                         stay = lib.mkOption {
                           type = lib.types.bool;
                           default = false;
@@ -227,8 +249,9 @@
 
         config = {
           home.packages = [ infra ];
-          xdg.configFile."fish/completions/infra.fish".text =
-            lib.concatLines (lib.concatLists (lib.mapAttrsToList fishDomain domains));
+          xdg.configFile."fish/completions/infra.fish".text = lib.concatLines (
+            lib.concatLists (lib.mapAttrsToList fishDomain domains)
+          );
         };
       };
   };

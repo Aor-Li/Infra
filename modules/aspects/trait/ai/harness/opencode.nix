@@ -21,6 +21,8 @@
         enable = true;
         package = inputs.llm-agents.packages.${system}.opencode;
 
+        skills = builtins.intersectAttrs { rex = null; } config.aor.agent.skills;
+
         # OpenCode 2 把终端客户端的设置并进了 cli.json，而且会在 TUI 里改设置时回写它。
         # 留给 OpenCode 自己写，声明的部分经 OPENCODE_CLI_CONFIG_CONTENT 叠上去
         # （会话变量，switch 之后要重新登录才进到新开的 opencode 里）。

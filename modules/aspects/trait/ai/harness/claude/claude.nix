@@ -62,11 +62,23 @@
         } $out/hooks/hooks.json
       '';
 
+      # personal plugin 与 skill 共用 skills/ 目录，不能也叫 rex。
+      rex = config.aor.rexIntegration or null;
+      rexPlugin = pkgs.runCommand "claude-rex-hooks-plugin" { } ''
+        install -Dm644 ${
+          pkgs.writers.writeJSON "plugin.json" {
+            name = "rex-hooks";
+            description = "Rex terminal context";
+          }
+        } $out/.claude-plugin/plugin.json
+        install -Dm644 ${rex}/claude.json $out/hooks/hooks.json
+      '';
+
       # ── 受管 Run 的启动说明（格式见 ../harness.nix）─────────────────────────────────────────────
       # Role 经启动参数叠加到用户日常的 ~/.claude 上，命令用 PATH 里的 claude，与日常使用是同一个。
       # 实测（2026-12-10，Claude Code 2.1.337）：
       #   - --settings 与用户级、项目级 settings 的列表项是合并，不是覆盖：deny 规则和 hook 三处同时生效。
-      #     因此用户级的 hook 压不住（含 Rex 装的 SessionStart 恢复上报）。
+      #     因此用户级的 hook 压不住。
       #   - --plugin-dir 叠加的插件里，标了 disable-model-invocation 的 skill 可以用 /infra:<名字> 触发。
       #   - 后台命令的完成通知在叠加下正常；--session-id 预定后用 --resume 加同样的叠加参数可以接回，
       #     叠加的规则、hook、插件在恢复后仍然生效。
@@ -105,19 +117,17 @@
       # StopFailure 和「选了拒绝」这两种情况没有实测到。
       # 沙箱在只读 Run 执行命令期间，会在启动目录的上一级（各 Run 目录所在的那一层）放占位的 .mcp.json 和
       # .claude/，命令结束后删掉：枚举 Run 目录的程序不能把它们当成 Run。
-      attention =
-        reason:
-        [
-          {
-            hooks = [
-              {
-                type = "command";
-                command = "${config.aor.agent.attention} ${reason}";
-                timeout = 5;
-              }
-            ];
-          }
-        ];
+      attention = reason: [
+        {
+          hooks = [
+            {
+              type = "command";
+              command = "${config.aor.agent.attention} ${reason}";
+              timeout = 5;
+            }
+          ];
+        }
+      ];
       attentionHooks = lib.optionalAttrs (config.aor.agent.attention != null) {
         hooks = {
           Notification = map (h: h // { matcher = "permission_prompt"; }) (attention "permission");
@@ -135,6 +145,9 @@
         用 Claude 的后台命令执行 `infra agent wait <Run 编号>`。等待期间可以继续与用户对话，
         收到后台命令完成通知后用 show 核对结果。
       '';
+      roleLauncher = pkgs.writers.writePython3Bin "claude-role" {
+        flakeIgnore = [ "E501" ];
+      } (builtins.readFile ./role-launch.py);
       renderRole =
         name: role:
         let
@@ -150,22 +163,20 @@
               "Workflow"
             ];
           settings = pkgs.writers.writeJSON "claude-role-${name}-settings.json" (
-            lib.optionalAttrs read readOnly // attentionHooks
+            { autoMemoryEnabled = false; } // lib.optionalAttrs read readOnly // attentionHooks
           );
           prompt = pkgs.writeText "claude-role-${name}.md" (
-            role.instructions
-            + lib.optionalString (role.skills != [ ]) ''
-
-              这个 Role 该用的 skill：${lib.concatStringsSep "、" role.skills}。
-            ''
-            + lib.optionalString (role.delegates != [ ]) (config.aor.agent.delegationProtocol + delegating)
+            role.context + lib.optionalString (role.delegates != [ ]) delegating
           );
         in
         {
           inherit (role) access delegates;
+          commandPrefix = [ (lib.getExe roleLauncher) ];
           cwd = if read then "run_dir" else "workdir";
           argv = [
             "claude"
+            "--disable-slash-commands"
+            "--strict-mcp-config"
             "--settings"
             "${settings}"
             "--append-system-prompt-file"
@@ -212,6 +223,7 @@
         # 来源见 ../../skill/，各 harness 装的是同一份。
         skills = config.aor.agent.skills;
         plugins.program-status = programStatusPlugin;
+        plugins.rex-hooks = lib.mkIf (rex != null) rexPlugin;
         # 表与包装脚本见 ../../mcp/mcp.nix。home-manager 把它们放进自己生成的 personal plugin（.mcp.json），
         # 不碰手工维护的 ~/.claude.json；表为空时不生成这个插件。每项只有一条命令：参数与环境变量都在包装脚本里。
         mcpServers = lib.mapAttrs (_: server: { command = server.wrapper; }) config.aor.agent.mcp;

@@ -2,7 +2,7 @@
 
 带 Role 的 run 在 git 仓里取 git rev-parse --show-toplevel 为 Root，保留启动目录作为 Main Run 的 Workdir 和激活目录；只读 Role 启动和接回时使用自己的 Run 目录。submodule 取自己的检出顶层；git 公共目录和 bare 仓顶层拒绝启动，并列出 worktree。
 在仓外，启动目录本身就是 Root。run 登记 Root、建立本代 meta 和 Job 材料目录（含 runs/r1/），并写入
-.git/info/exclude。--bare 只登记本机 Job，在别的 Root 内启动时给出提示。
+.git/info/exclude。--bare 直接运行原生程序，不建立或查询 Root。
 
 嵌套：Root 之间按目录禁止嵌套——harness 的沙箱按目录放开，外层的写 Job 物理上写得到内层的
 文件，git 上两者是否相关不改变这一点。向上找祖先目录里的 .infra-agent/；向下查状态目录里的 Root 登记处

@@ -1,4 +1,4 @@
-# 提供：Rex 的 CLI、Linux 上常驻的个人 Rex server，以及 macOS 上通往远端 Rex server 的 SSH 隧道。
+# 提供：Rex 的 CLI、agent 集成、Linux 上常驻的个人 Rex server，以及 macOS 上通往远端 Rex server 的 SSH 隧道。
 #
 # Rex 是 client/server 架构的终端复用器（https://www.superlogical.com/rex/docs）：
 #   - macOS：Rex.app 自带本地 server，这里只装 `rex` CLI（programs.rex），不开 services.rex
@@ -58,6 +58,7 @@
 
     homeManager =
       {
+        config,
         lib,
         pkgs,
         settings,
@@ -70,47 +71,83 @@
       {
         imports = [ inputs.rex.homeManagerModules.default ];
 
-        programs.rex = {
-          enable = true;
-          # network.ssh 通过 Home Manager 管理客户端配置，guard 随之声明式接入。
-          # terminfo 照常写进 ~/.terminfo，所以 ssh 进装了本 aspect 的机器时 xterm-rex 可用。
-          sshGuard = true;
+        # 在空 HOME 中让锁定的 CLI 生成官方载荷。只把 hook 交给各 harness 的插件，
+        # 激活时不跑 setup，不写 ~/.agents 或用户的 hooks.json、settings.json。
+        # 手装迁移前用 rex skill remove --dry-run --agent codex --agent claude 核对旧文件，
+        # 移走旧 skill 和用户 hook，避免链接冲突或重复触发。切换后在 Codex /hooks 重新审核 rex@infra。
+        options.aor.rexIntegration = lib.mkOption {
+          type = lib.types.package;
+          readOnly = true;
+          description = "Rex 官方 skill 及按 harness 分开的插件 hook。";
+          default =
+            pkgs.runCommand "rex-agent-integration"
+              {
+                nativeBuildInputs = [
+                  config.programs.rex.package
+                  pkgs.jq
+                ];
+              }
+              ''
+                export HOME="$TMPDIR/home"
+                export CODEX_HOME="$HOME/.codex" CLAUDE_CONFIG_DIR="$HOME/.claude"
+                mkdir -p "$HOME"
+                rex skill setup --agent codex --agent claude --session-naming=false
+                cmp "$HOME/.agents/skills/rex/SKILL.md" "$CLAUDE_CONFIG_DIR/skills/rex/SKILL.md"
+                mkdir -p "$out"
+                cp -r "$HOME/.agents/skills/rex" "$out/skill"
+                extract_hooks() {
+                  jq -e 'select((.hooks.SessionStart | length) > 0 and
+                                (.hooks.UserPromptSubmit | length) > 0) | {hooks}' "$1" > "$2"
+                }
+                extract_hooks "$CODEX_HOME/hooks.json" "$out/codex.json"
+                extract_hooks "$CLAUDE_CONFIG_DIR/settings.json" "$out/claude.json"
+              '';
         };
 
-        services.rex.enable = isLinux;
+        config = {
+          aor.agent.skills.rex = "${config.aor.rexIntegration}/skill";
+          programs.rex = {
+            enable = true;
+            # network.ssh 通过 Home Manager 管理客户端配置，guard 随之声明式接入。
+            # terminfo 照常写进 ~/.terminfo，所以 ssh 进装了本 aspect 的机器时 xterm-rex 可用。
+            sshGuard = true;
+          };
 
-        launchd.agents = lib.mkIf isDarwin (
-          lib.mapAttrs' (
-            name: t:
-            lib.nameValuePair "rex-tunnel-${name}" {
-              enable = true;
-              config = {
-                ProgramArguments = [
-                  "/usr/bin/ssh"
-                  "-N"
-                  "-o"
-                  "BatchMode=yes"
-                  "-o"
-                  "ExitOnForwardFailure=yes"
-                  "-o"
-                  "ServerAliveInterval=30"
-                  "-o"
-                  "ServerAliveCountMax=3"
-                  # 远端 server 重启后 socket 会重建，转发每次连接时才打开它，所以无需重连隧道
-                  "-L"
-                  "127.0.0.1:${toString t.localPort}:${t.remoteSocket}"
-                  t.sshHost
-                ];
-                RunAtLoad = true;
-                # 断网 / 远端重启后由 launchd 拉起；ThrottleInterval 防止离线时空转
-                KeepAlive = true;
-                ThrottleInterval = 30;
-                ProcessType = "Background";
-                StandardErrorPath = "/tmp/rex-tunnel-${name}.log";
-              };
-            }
-          ) tunnels
-        );
+          services.rex.enable = isLinux;
+
+          launchd.agents = lib.mkIf isDarwin (
+            lib.mapAttrs' (
+              name: t:
+              lib.nameValuePair "rex-tunnel-${name}" {
+                enable = true;
+                config = {
+                  ProgramArguments = [
+                    "/usr/bin/ssh"
+                    "-N"
+                    "-o"
+                    "BatchMode=yes"
+                    "-o"
+                    "ExitOnForwardFailure=yes"
+                    "-o"
+                    "ServerAliveInterval=30"
+                    "-o"
+                    "ServerAliveCountMax=3"
+                    # 远端 server 重启后 socket 会重建，转发每次连接时才打开它，所以无需重连隧道
+                    "-L"
+                    "127.0.0.1:${toString t.localPort}:${t.remoteSocket}"
+                    t.sshHost
+                  ];
+                  RunAtLoad = true;
+                  # 断网 / 远端重启后由 launchd 拉起；ThrottleInterval 防止离线时空转
+                  KeepAlive = true;
+                  ThrottleInterval = 30;
+                  ProcessType = "Background";
+                  StandardErrorPath = "/tmp/rex-tunnel-${name}.log";
+                };
+              }
+            ) tunnels
+          );
+        };
       };
   };
 }

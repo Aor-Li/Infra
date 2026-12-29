@@ -75,7 +75,7 @@
 # TODO: 每台 switch 后在 Claude 与 Codex 里各验一次：能列出 Work 项目的任务。
 # TODO: 对 update-tasks 实测改分区、贴标签、写描述、设优先级（对齐时只读过源码的参数表，没调过）。
 # TODO: 确认受管 Run 里是否出现了 todoist 这个 server。「受管 Run 要不要带 MCP」还没有决定（../mcp.nix 的
-#   TODO），而受管 Run 与日常会话共用配置，现状可能已经是「全开」且带着全账号 token。
+#   TODO）；按启动说明带 Role 的受管 Run 应当两边都不带，其中 Claude 一侧没有实测（见那条 TODO）。
 #
 # 第 3 段：Notes 一侧（另一个仓，动手前把改动清单给用户确认）
 # TODO: 32-Task/ 下现有 25 篇 Task 笔记原样整批移到 60-Archive/，frontmatter 不改，只补

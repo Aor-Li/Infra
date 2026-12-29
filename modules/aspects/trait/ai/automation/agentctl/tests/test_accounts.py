@@ -42,6 +42,13 @@ class Accounts(Case):
 
     # ── 密钥文件 ──
 
+    def test_bare_selects_account_without_a_managed_environment(self):
+        self.ok("run", "--bare", "--account", "tok", "--", "--resume", "native-id")
+        self.assertEqual(self.launches()[0]["env"], {"ACCT_TOKEN": "s3cret-value"})
+        self.assertEqual(self.launches()[0]["argv"], ["--resume", "native-id"])
+        self.assertEqual(self.json("list"), [])
+        self.assertIn("不能用来启动", self.refused("run", "--bare", "--account", "box"))
+
     def test_a_main_run_gets_the_secret_in_its_environment_and_nowhere_else(self):
         self.start_main("--account", "tok")
 
@@ -174,6 +181,19 @@ class Accounts(Case):
         self.assertEqual(launched["argv"][:2], [str(self.root), "--session-id"])
         self.assertEqual(launched["env"]["INFRA_AGENT_RUN"], "r2")
         self.assertIn("未激活", self.json("show", "r2", run="r1")["devenv"])
+
+    def test_role_prefix_runs_in_the_launcher_environment_on_start_and_resume(self):
+        catalog = json.loads(self.catalog.read_text())
+        catalog["harnesses"]["fake"]["roles"]["implementer"]["commandPrefix"] = ["adapter", "role settings"]
+        catalog["accounts"]["box"]["launcher"] += ["{commandPrefix}", "--"]
+        self.catalog.write_text(json.dumps(catalog))
+        self.start_main()
+        self.ok("spawn", "--role", "implementer", "--account", "box", "实现", run="r1")
+        expected = [str(self.root), "adapter", "role settings", "--"]
+        first = self.enter("r2")
+        self.assertEqual(first["argv"][:5], [*expected, "--session-id"])
+        second = self.enter("r2")
+        self.assertEqual(second["argv"][:5], [*expected, "--resume"])
 
     def test_a_launcher_account_limited_to_write_roles_refuses_a_read_role(self):
         self.start_main()

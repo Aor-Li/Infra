@@ -62,7 +62,7 @@
                 launcher = lib.mkOption {
                   type = lib.types.nullOr (lib.types.listOf lib.types.str);
                   default = null;
-                  description = "启动器形态：代替 harness 可执行文件的命令，{cwd} 是启动目录。";
+                  description = "启动器形态：代替 harness 可执行文件的命令，{cwd} 是启动目录，{commandPrefix} 在目标环境展开为启动前缀参数。";
                 };
                 requires = lib.mkOption {
                   type = lib.types.listOf lib.types.str;

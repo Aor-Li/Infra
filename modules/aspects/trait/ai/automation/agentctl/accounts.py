@@ -13,6 +13,7 @@
                proof   账号目录里存在这个文件就算登录过
   login      登录这个账号的命令，在账号的环境里执行（`infra agent login <账号>`）
   launcher   代替 harness 可执行文件的命令，{cwd} 换成启动目录；harness 的其余参数接在它后面。
+             {commandPrefix} 在目标环境展开成启动前缀。旧启动器沿用宿主机侧前缀。
              用于在别处（容器）运行的账号。这样的 Run 不激活开发环境
   requires   这些路径都存在，账号在本机才可用
   note       接在 Delegated Run 初始输入后面的一句话，说明运行环境有什么不同
@@ -108,9 +109,15 @@ def environment(ctx, name, acct, ready=True):
     return env
 
 
-def wrap(acct, argv, cwd):
+def wrap(acct, argv, cwd, prefix=()):
     """有启动器的账号：用启动器代替 harness 的可执行文件。"""
     launcher = (acct or {}).get("launcher")
     if not launcher:
         return argv
-    return [p.format(cwd=cwd) for p in launcher] + argv[1:]
+    command = [] if "{commandPrefix}" in launcher else list(prefix)
+    for part in launcher:
+        if part == "{commandPrefix}":
+            command.extend(prefix)
+        else:
+            command.append(part.format(cwd=cwd))
+    return command + argv[1:]
