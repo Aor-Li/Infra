@@ -1,4 +1,4 @@
-# 提供：Codex CLI 本体、ACP 接入、桌面客户端、skill 的安装（来源见 ../../skill/）、终端里子 agent 与长命令的运行指示、
+# 提供：Codex CLI 本体、ACP 接入、桌面客户端、skill 的安装（来源见 ../../skill/）、MCP server 的接入（表见 ../../mcp/）、终端里子 agent 与长命令的运行指示、
 # 受管 Run 在 Codex 上的启动方式，
 # 以及 Rex server 重启后 Codex 会话的自动恢复。
 { inputs, ... }:
@@ -280,6 +280,14 @@
             "program-status@${marketplaceName}".enabled = true;
             "managed-run@${marketplaceName}".enabled = managed;
           };
+        }
+        # 表与包装脚本见 ../../mcp/mcp.nix；表为空时不写 mcp_servers 这个键。每项只有一条命令，args 显式写成
+        # 空表：合并是按键叠加，同名的旧条目里若有 args 会留下来。合并也删不掉条目，见 mcp.nix 的 WARN。
+        // lib.optionalAttrs (config.aor.agent.mcp != { }) {
+          mcp_servers = lib.mapAttrs (_: server: {
+            command = server.wrapper;
+            args = [ ];
+          }) config.aor.agent.mcp;
         };
         # config.toml 里有 Codex 自己写的状态（hook 信任记录、项目信任等），只合并、不接管
         mutableSettings = true;

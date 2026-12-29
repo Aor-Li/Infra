@@ -1,4 +1,4 @@
-# 提供：Claude Code CLI 本体、Claude 桌面客户端、skill 的安装（来源见 ../../skill/），以及终端里后台任务的运行指示。
+# 提供：Claude Code CLI 本体、Claude 桌面客户端、skill 的安装（来源见 ../../skill/）、MCP server 的接入（表见 ../../mcp/），以及终端里后台任务的运行指示。
 { inputs, ... }:
 {
   den.aspects.ai.harness.claude.darwin = {
@@ -212,6 +212,9 @@
         # 来源见 ../../skill/，各 harness 装的是同一份。
         skills = config.aor.agent.skills;
         plugins.program-status = programStatusPlugin;
+        # 表与包装脚本见 ../../mcp/mcp.nix。home-manager 把它们放进自己生成的 personal plugin（.mcp.json），
+        # 不碰手工维护的 ~/.claude.json；表为空时不生成这个插件。每项只有一条命令：参数与环境变量都在包装脚本里。
+        mcpServers = lib.mapAttrs (_: server: { command = server.wrapper; }) config.aor.agent.mcp;
       };
     };
 }

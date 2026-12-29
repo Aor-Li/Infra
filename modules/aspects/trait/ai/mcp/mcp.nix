@@ -4,21 +4,124 @@
 #   todoist.nix  Todoist 官方 MCP（本地版）；任务管理以 Todoist 为准的整体设计与迁移计划也写在那里
 #
 # 不在这里汇总 includes：server 带着凭据，发到哪些机器由 entity 显式 include 叶子决定。
+# 表本身（下面的 option）则随 ../ai.nix 的 includes 总是在场：harness 无条件读它，一个 server 都没有
+# include 的机器上也得能求值。被否：把 option 声明放进 ../harness/harness.nix——求值同样成立，但表和
+# 包装脚本的生成就分在两个目录了。
 #
-# ── 设计（还没实现，计划见 todoist.nix）────────────────────────────────────────────────────────
+# ── 表：aor.agent.mcp ─────────────────────────────────────────────────────────────────────────
 #
-# 仿照 ../skill/skill.nix：这一层声明一张表 aor.agent.mcp（按 server 名索引），叶子往里登记，harness 原样
-# 渲染，所以同一个 server 在各 harness 上是同一份定义；别的 trait 以后也可以往里加，不必知道本机有哪些
-# harness。每项至少要有：启动命令与参数（stdio）、要注入的环境变量，以及「值从哪个文件读」的凭据项——
-# 凭据是 sops 解出来的文件，不能进 nix store，所以表里放的是文件路径，由启动包装脚本在运行时读出再 exec。
+# 仿照 ../skill/skill.nix：这一层声明一张表（按 server 名索引），叶子往里登记，harness 原样渲染，所以
+# 同一个 server 在各 harness 上是同一份定义；别的 trait 以后也可以往里加，不必知道本机有哪些 harness。
+# 只支持 stdio；远程（http）的 server 用到再加字段。
 #
-# harness 一侧不接管手工维护的配置文件（见 ../ai.nix 开头）：Claude 用 personal plugin 带 .mcp.json，
-# Codex 把 mcp_servers 合并进 config.toml——两处现成的写法分别在 ../harness/claude/claude.nix 与
-# ../harness/codex/codex.nix 的 program-status 插件那里。
+# 登记的写法（字段说明见下面各 option 的 description）：
+#   aor.agent.mcp.<名字> = {
+#     command = lib.getExe <包>;
+#     args = [ … ];
+#     env.<变量> = "<明文值>";
+#     envFiles.<变量> = config.sops.secrets.<名字>.path;
+#   };
 #
-# TODO: 声明 aor.agent.mcp 这张表（den.aspects.ai.mcp.homeManager 的 option），类型按上面的字段定。
-# TODO: Claude 与 Codex 两个 harness 各自渲染这张表；表为空时不产生任何配置。其余 harness（opencode、pi、
-#   antigravity）先不接，用到再加。
+# 凭据是 sops 解出来的文件，内容不能进 nix store，所以表里登记的是文件路径（envFiles），由包装脚本在
+# 每次启动时读出、导出成环境变量再 exec。包装脚本在这一层生成（只读字段 wrapper），叶子只登记数据，
+# 各 harness 拿到的就是同一条不带参数、不带环境变量的最终命令。没有凭据的 server 也一律走包装脚本：
+# harness 一侧只有一种形状，Codex 合并配置时也不会留下旧的 args / env（见下）。
+# 被否：
+#   - 把 env 交给各 harness 自己的配置字段。凭据值会被写进 .mcp.json / config.toml。
+#   - home-manager 的 programs.mcp（它也有 envFiles 和同样的包装）。它由各 harness 的
+#     enableMcpIntegration 各自接入，「各 harness 是同一条最终命令」就不由本表保证了。
+#
+# harness 一侧不接管手工维护的配置文件（见 ../ai.nix 开头），渲染写在各自的叶子里：
+#   Claude  ../harness/claude/claude.nix：经 programs.claude-code.mcpServers 进 home-manager 生成的
+#           personal plugin（清单名 hm）的 .mcp.json，工具名是 mcp__plugin_hm_<server>__<工具>。
+#   Codex   ../harness/codex/codex.nix：mcp_servers 合并进 config.toml。
+# 表为空时两边都不产生任何配置。其余 harness（opencode、pi、antigravity）先不接，用到再加。
+#
+# WARN: Codex 的 config.toml 是「只合并、不接管」：从表里去掉一个 server 之后，它在 config.toml 里的
+#   [mcp_servers.<名字>] 不会自动消失，要手工删掉。Claude 一侧随插件整体替换，没有这个问题。
+#
 # TODO: 受管 Run 是否带上 MCP、按 Role 开关还是全开，等 todoist.nix 的「agent 认领与推进任务」定了再决定；
-#   定之前受管 Run 的启动说明不动。
-{ }
+#   定之前受管 Run 的启动说明不动。按现在的启动说明，受管 Run 与日常会话共用配置（Claude 叠加在 ~/.claude
+#   上，Codex 的账号目录共用 config.toml），所以表里的 server 预计在受管 Run 里也会出现——没有实测。
+{ den, ... }:
+{
+  den.aspects.ai.mcp.homeManager =
+    { lib, pkgs, ... }:
+    let
+      # 变量名会原样写进包装脚本，只收合法的 shell 变量名。
+      envOf =
+        elem:
+        lib.types.addCheck (lib.types.attrsOf elem) (
+          attrs: lib.all (name: builtins.match "[A-Za-z_][A-Za-z0-9_]*" name != null) (lib.attrNames attrs)
+        );
+
+      # 类型是字符串而不是 path：nix 的路径字面量一经插值就会把文件复制进 store。
+      secretFile = lib.types.addCheck lib.types.str (
+        path: lib.hasPrefix "/" path && !lib.hasPrefix builtins.storeDir path
+      );
+
+      server =
+        { name, config, ... }:
+        {
+          options = {
+            command = lib.mkOption {
+              description = "server 的启动命令（stdio）：绝对路径，或交给 PATH 查找的命令名。";
+              type = lib.types.str;
+            };
+            args = lib.mkOption {
+              default = [ ];
+              description = "启动命令的参数。";
+              type = lib.types.listOf lib.types.str;
+            };
+            env = lib.mkOption {
+              default = { };
+              description = "要注入的环境变量，值是明文（会进 nix store）。";
+              type = envOf lib.types.str;
+            };
+            envFiles = lib.mkOption {
+              default = { };
+              description = "凭据：变量名 → 文件的绝对路径。每次启动时读出文件内容（去掉末尾换行）作为该变量的值；读不到或内容为空就报错退出。路径不能在 nix store 里。与 env 同名时以这里为准。";
+              type = envOf secretFile;
+            };
+            wrapper = lib.mkOption {
+              readOnly = true;
+              description = "包装脚本的路径：注入 env 与 envFiles 后 exec 启动命令。harness 渲染的就是它，不再带参数和环境变量。";
+              type = lib.types.str;
+            };
+          };
+
+          config.wrapper = toString (
+            pkgs.writeShellScript "mcp-${name}" (
+              ''
+                set -eu
+              ''
+              + lib.concatStrings (
+                lib.mapAttrsToList (var: value: ''
+                  export ${var}=${lib.escapeShellArg value}
+                '') config.env
+              )
+              # 读文件用 bash 内建的 $(< …)：harness 启动 server 时的 PATH 不由这里决定，脚本不依赖任何外部命令。
+              + lib.concatStrings (
+                lib.mapAttrsToList (var: file: ''
+                  ${var}=$(< ${lib.escapeShellArg file}) && [ -n "''$${var}" ] || {
+                    echo ${lib.escapeShellArg "mcp ${name}: 读不到 ${var} 的凭据文件 ${file}，或内容为空"} >&2
+                    exit 1
+                  }
+                  export ${var}
+                '') config.envFiles
+              )
+              + ''
+                exec ${lib.escapeShellArgs ([ config.command ] ++ config.args)} "$@"
+              ''
+            )
+          );
+        };
+    in
+    {
+      options.aor.agent.mcp = lib.mkOption {
+        default = { };
+        description = "装进每个 harness 的 MCP server，按名字索引；设计见 trait/ai/mcp/mcp.nix。";
+        type = lib.types.attrsOf (lib.types.submodule server);
+      };
+    };
+}
