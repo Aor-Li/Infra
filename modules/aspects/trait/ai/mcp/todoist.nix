@@ -11,11 +11,13 @@
 #               有东西要记时才建；很多任务从头到尾没有笔记。
 #
 # 两边的关系只有一条链接，不做任何自动同步：Task 笔记的 frontmatter 带 `todoist_id`，任务的描述里放回笔记
-# 的链接。笔记的 `status` 表示这份记录的状态（active / paused / done），和 Todoist 的完成状态各管各的，
+# 的链接。笔记的 `status` 表示这份记录的状态（active / pending / paused / done），和 Todoist 的完成状态各管各的，
 # 名字也可以不同。漂移（Todoist 已完成、笔记还是 active）靠收尾时两边各标一次来避免。
 #
-# Todoist 的组织：Work 项目用看板布局，分区是「待办 / 进行中 / 搁置」；所属的 Notes Project 用标签表示；
-# 优先级排先后；日期只留给真有期限的任务，不为了让任务显示出来而硬填。
+# Todoist 的组织：Work 项目用看板布局，分区是「待办 / 进行中 / 阻塞 / 搁置」（阻塞 = 已经做了一部分、继续执行
+# 受到阻塞，对应笔记的 `pending`；搁置 = 主动放下，对应 `paused`）；标签表示工作方向，与 Notes 的 Project
+# 无关（2026-12-30 改定）：Philo-Algo 算法策略、Philo-Infer 推理框架、Philo-Infra 基础架构；优先级排先后；
+# 日期只留给真有期限的任务，不为了让任务显示出来而硬填。
 #
 # 接入方式：官方的本地版 server（npm 包 @todoist/mcp，命令 todoist-mcp，stdio，读环境变量
 # TODOIST_API_KEY，要求 Node ≥ 24；发布的包自带构建好的 dist，打成 nix 包不用自己构建）。包在
@@ -55,6 +57,7 @@
 #   - 只保留「Todoist 完成 → 笔记改 done」的单向同步。仍要一个常驻脚本，换来的只是少一次手工标记。
 #   - 每个任务必有一篇笔记。新建任务会生成空笔记，同步也因此删不掉。
 #   - 整个 Task 连正文搬进 Todoist。指向论文与 Project 的 wiki-link 会断，执行记录没有地方引用。
+#   - 标签表示所属的 Notes Project。两边除了一条链接已经没有关系，任务多数没有笔记，也就没有 Project 可读。
 #   - 分区放 Project 归属、阶段用标签。无日期的任务「现在在做什么」要切到过滤器才看得到。
 #   - 托管版 server（https://ai.todoist.net/mcp，浏览器 OAuth）由各 harness 自己接。每台机器每个 harness
 #     手工接一次，nix 管不到；没有浏览器的机器接不上。它不用分发全账号 token 这一点更好，turbo-ai 的
@@ -64,53 +67,33 @@
 # ── 计划 ──────────────────────────────────────────────────────────────────────────────────────
 #
 # 2026-12-29 核对过一次实际状态，计划按核对结果重排。顺序有讲究：先停旧同步（第 1 段），之后才能删笔记、
-# 整理 Todoist；先整理 Todoist（第 3 段）再改 Notes（第 4 段），因为归分区、贴标签要读笔记现在的 status 与
-# project。提交由用户发话再做。
+# 整理 Todoist；先整理 Todoist（第 3 段）再改 Notes（第 4 段）。提交由用户发话再做。
 #
-# 第 1 段：停掉 Tobimune 上的旧同步（最先做）
-# WARN: 旧同步在 Tobimune 上还在跑（那台的 Infra 已 pull 到 main，但还没 switch 成功）。Notes 里删掉 12 篇 Task 之后，
-#   它每轮都要删 6 条 Todoist 任务，被「单轮删除超过 3 项」的闸门拦住、整轮暂停。停掉之前不要运行
-#   `infra service confirm todoist`，也不要再删 Task 笔记（一次删 3 篇以内不过闸门，会直接删任务）。
-# TODO: Tobimune 上 switch。2026-12-29 晚从 Kumeyuri 经 ssh 发起过一次 `nh os switch .`，离开时还在构建、
-#   没到问 sudo 密码那一步，是否完成没有确认——先看 /nix/var/nix/profiles/ 下 system 链接的日期和下一条。
-#   sudo 要密码，agent 经非交互 ssh 做不了，要用户在终端里跑。
-# NOTE: Tobimune 工作区有一处未提交的 desktop/shell/quickshell/dank/dms/outputs.kdl，是 DMS 自动生成的
-#   显示器配置，留着不动。
-# TODO: switch 后确认 todoist-sync 的 timer 与 service 都没了，obsidian-sync 仍是 active。
-# TODO: 清掉 Tobimune 的本机状态 ~/.local/state/infra/todoist-sync/ 与 ~/.config/infra/todoist-token。
+# 第 1 段（旧同步下线）已做完：2026-12-30 Tobimune switch 后 todoist-sync 的 timer 与 service 都没了，本机状态
+# 已清。
 #
-# 第 2 段：各台部署 MCP 并验证（四台都还没 switch 到带 MCP 的版本）
-# TODO: Kumeyuri switch，在 Claude 与 Codex 里各验一次：能列出 Work 项目的任务。
-# TODO: Tobimune 同上（随第 1 段的 switch 一起验）。
-# TODO: Enten 的 home 侧此前没有任何 sops secret：switch 前确认它有 ~/.config/sops/age/keys.txt，再同上验。
+# 第 2 段：各台部署 MCP 并验证（Kumeyuri、Tobimune 已于 2026-12-30 部署：token 已解出，Claude 里 Connected，
+# Codex 里 enabled，能列出 Work 项目的任务；update-tasks 改分区、清标签实测可用）
+# TODO: Enten 的 home 侧此前没有任何 sops secret：switch 前确认它有 ~/.config/sops/age/keys.txt，switch 后在
+#   Claude 与 Codex 里各验一次能列出 Work 项目的任务。
 # TODO: Magatsumi 同上。
 # NOTE: Enten 与 Magatsumi 从 Kumeyuri 经 ssh 连不上（一台解析不到主机名，一台超时），要到本机上做。
-# TODO: 对 update-tasks 实测改分区、贴标签、写描述、设优先级（对齐时只读过源码的参数表，没调过）。
+# NOTE: Tobimune 的 sudo 要密码，agent 经非交互 ssh 做不了 switch；提示等几分钟没人输入会超时退出。
+# TODO: 对 update-tasks 实测写描述、设优先级（改分区与标签已测过；add-tasks 带描述建任务也可用）。
 # TODO: 确认受管 Run 里是否出现了 todoist 这个 server。「受管 Run 要不要带 MCP」还没有决定（../mcp.nix 的
 #   TODO）；按启动说明带 Role 的受管 Run 应当两边都不带，其中 Claude 一侧没有实测（见那条 TODO）。
 #
-# 第 3 段：Todoist 一次性整理（任一台 MCP 可用之后，与用户逐条过）
-# TODO: Work 项目改看板布局，建「待办 / 进行中 / 搁置」三个分区。
-# TODO: 笔记已删的 12 条任务逐条由用户决定去留（提交 Notes b43aff0 删的：4 篇 done、2 篇 paused、6 篇 todo，
-#   理由是对应工作暂时不做；其中 6 条就是旧同步想删的那批，另 6 条先查它们在 Todoist 里还在不在）。
-#   留下的归到「搁置」。
-# TODO: 笔记还在的 13 条任务：按笔记的 status 归到分区（todo → 待办，active → 进行中，paused → 搁置），
-#   按笔记的 project 贴归属标签（3 篇 project 为空，归属问用户），去掉 `active` 标签。
-# TODO: 上两条做完后删掉 `active` 标签本身。
+# 第 3 段（Todoist 一次性整理）已做完（2026-12-30）：Work 项目是看板布局，建了「待办 / 进行中 / 搁置」三个分区，后来又加了「阻塞」；笔记还在的 13 条任务按笔记
+# 的 status 归了分区（12 条待办、1 条进行中），`active` 标签已从任务上去掉。
+# 笔记已删的 8 条旧任务按用户的意思全部删除，另建 4 条没有笔记的新任务放进「待办」。
+# 17 条任务都贴了方向标签（归类是 agent 按标题判断的，用户可在 Todoist 里直接改）。本段做完。
 #
-# 第 4 段：Notes 一侧（另一个仓，动手前把改动清单给用户确认；必须在第 1 段之后）
-# NOTE: 原计划是 25 篇 Task 原样整批归档，实际改成了删 12 篇、留 13 篇在 32-Task/（12 篇 todo、1 篇 active，
-#   都带 todoist_id），60-Archive/ 是空的。
-# TODO: 与用户定这 13 篇的去留。按新设计笔记只是执行记录：没有过程内容的（多数 todo 属于这种）删掉，任务留在
-#   Todoist；有内容的留下，status 从 todo 改成 active 或 paused，并把笔记链接写进对应任务的描述。
-# TODO: 重写 00-System/Agents/lifecycles/task.md：建立与开做改成「任务在 Todoist，有过程要记时才建笔记，
-#   建时填 todoist_id 并把笔记链接写进任务描述」；去掉「从 Todoist 导入」；「一律归档不删除」的理由
-#   （删笔记会连带删 Todoist 任务）已不成立，改写。
-# TODO: 改 00-System/Agents/specs/attribute.md：task 的 `status` 去掉 `todo`；`todoist_id` 改为建笔记时由人
-#   或 agent 填写；取消 `intake` 与 task 上的 `due`；补一条变更记录。
-# TODO: 同步改 30-Work/.spec/spec.md（status 与扩展属性两行）、30-Work/.spec/templates/Task-Template.md
-#   （初值 `status: todo`）、10-Dashboard/Dashboard.md 与 10-Dashboard/.spec/spec.md（对 `todo` 的分支与口径）。
-# TODO: Notes 提交后在 Tobimune 上 pull（那台的 git 还停在 adc3dd9；内容由 Obsidian Sync 传，git 只是账本）。
+# 第 4 段（Notes 一侧）已做完（2026-12-30，Notes 的两个提交，已推送）：
+#   - Task 笔记全部删除：先删 12 篇，又把剩下 13 篇的内容搬进对应任务的描述后删掉。32-Task/ 现在是空的。
+#   - 规范改成「任务清单以 Todoist 为准，有过程要记才建笔记」：specs/attribute.md（task 的 status 去掉 todo、
+#     加 pending，todoist_id 改为建笔记时填，取消 intake 与 task 上的 due）、lifecycles/task.md、
+#     30-Work/.spec/spec.md、Task 模板、Dashboard 及其 spec 与样式片段、note-state 插件的值域表。
+#     Dashboard 的查询与插件的新命令已在运行中的 Obsidian 上实测过。
 #
 # 第 5 段：打通使用流程（不急）
 # TODO: 定 agent 认领任务与自动更新进度的约定：认领怎么表示（移到「进行中」、加评论还是指派），进度写在
