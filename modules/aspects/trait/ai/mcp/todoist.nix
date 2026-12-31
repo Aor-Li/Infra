@@ -79,9 +79,8 @@
 # TODO: Magatsumi 同上。
 # NOTE: Enten 与 Magatsumi 从 Kumeyuri 经 ssh 连不上（一台解析不到主机名，一台超时），要到本机上做。
 # NOTE: Tobimune 的 sudo 要密码，agent 经非交互 ssh 做不了 switch；提示等几分钟没人输入会超时退出。
-# TODO: 对 update-tasks 实测写描述、设优先级（改分区与标签已测过；add-tasks 带描述建任务也可用）。
-# TODO: 确认受管 Run 里是否出现了 todoist 这个 server。「受管 Run 要不要带 MCP」还没有决定（../mcp.nix 的
-#   TODO）；按启动说明带 Role 的受管 Run 应当两边都不带，其中 Claude 一侧没有实测（见那条 TODO）。
+# TODO: 对 update-tasks 实测设优先级（改分区、改标签、写描述都已用过；add-tasks 带描述建任务也可用）。
+# FIXME: 带 Role 的受管 Run 现在用不了 todoist，只有日常会话和 --bare 能用（见 ../mcp.nix 的 FIXME）。
 #
 # 第 3 段（Todoist 一次性整理）已做完（2026-12-30）：Work 项目是看板布局，建了「待办 / 进行中 / 搁置」三个分区，后来又加了「阻塞」；笔记还在的 13 条任务按笔记
 # 的 status 归了分区（12 条待办、1 条进行中），`active` 标签已从任务上去掉。
