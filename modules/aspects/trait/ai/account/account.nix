@@ -1,10 +1,12 @@
-# 提供：agent 订阅账号的保存与切换，以及受管 Run 可以点名使用的具名账号。
+# 提供：受管 Run 可以点名使用的具名账号。
 #
-# 问：哪个账号（或哪种账号工具）？caam 是日常手动切换默认登录的工具；其余叶子各定义一个具名账号。
+# 问：用哪个账号？
+# codex：各自独立登录的 ChatGPT 订阅账号。
+# cc-claude：通过容器启动 Claude 的账号。
 #
 # 账号：受管 Run 以谁的订阅运行（`infra agent run / spawn --account <名字>`）。不给账号时用 harness 日常的
-# 登录，和原生 `claude`、`codex` 一样。账号按进程生效，不改默认登录，所以不同账号的 Run 可以同时存在，
-# 也不依赖 caam。账号属于某一个 harness，点了账号也就定了 harness。它是启动参数，不是 Role 的字段。
+# 登录，和原生 `claude`、`codex` 一样。账号按进程生效，不改默认登录，所以不同账号的 Run 可以同时存在。
+# 账号属于某一个 harness，点了账号也就定了 harness。它是启动参数，不是 Role 的字段。
 #
 # 三种形态，怎样落到具体 harness 上由 harness 自己声明（../harness/harness.nix 的 account）：
 #   密钥    凭据是一段长期有效的文字，放在 sops 里，启动时读出来经环境变量交给 harness。只适合不会自己
@@ -22,7 +24,6 @@
 {
   den.aspects.ai.account = {
     includes = [
-      den.aspects.ai.account.caam
       den.aspects.ai.account.codex
       den.aspects.ai.account.cc-claude
     ];
