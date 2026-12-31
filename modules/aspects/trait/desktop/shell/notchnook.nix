@@ -9,6 +9,10 @@
 # 和 vscode 一样经 home.packages 装，HM 把 .app 拷进 ~/Applications/Home Manager Apps。版本由这里管，
 # 所以关掉 Sparkle 的自动检查与自动安装，否则 App 自己升级完会在下次 switch 时被换回旧版。
 # 开机自启同 Mos，交给 launchd，不用 App 里的「开机启动」开关。
+#
+# TODO: 让同一条权限请求在 Codex CLI 和 NotchNook 都能审批，任一端答复后另一端同步收起。
+# 本机 ~/.codex/hooks.json 里的 PermissionRequest 同步调用 NotchNook 的 agent-hook（超时 24 小时）。
+# Codex 等 hook 返回且未作决定时才显示原生审批框，因此在 NotchNook 等待审批时，CLI 没有提示。
 {
   den.aspects.desktop.shell.notchnook = {
     homeManager =
