@@ -12,6 +12,10 @@
 # prompt、插件等其余资产仍由各 harness 按自己默认的方式管理（如 Claude 的插件市场）。
 # Infra 只写它声明拥有的文件，不接管 harness 的整个配置目录——共享目录会让各家的私有写入与扫描规则
 # 互相干扰；Role 也因此经启动参数叠加，不写进配置目录。
+#
+# TODO: 定一条所有开发与评审 agent 共用的注释规范，并定它放在哪、怎么送到各 agent（Role 的说明、skill
+#   还是全局指令）：注释只写当前的设计和它的道理，不写被否掉的方案、定下策略的日期和测试记录。它不限于
+#   本仓；本仓 AGENTS.md §0 现在还要求把否掉的方案写进实现文件，定下来后一起改，已有的注释照新规范清理。
 { den, ... }:
 {
   flake-file.inputs.llm-agents.url = "github:numtide/llm-agents.nix";
