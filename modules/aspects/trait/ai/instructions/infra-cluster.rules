@@ -1,3 +1,0 @@
-prefix_rule(pattern=["ssh", "-F", "/dev/null", "-p", "53022"], decision="allow")
-prefix_rule(pattern=["git", "submodule", "add"], decision="allow")
-prefix_rule(pattern=["git", "push"], decision="allow")

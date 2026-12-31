@@ -3,7 +3,7 @@
 # 问：哪个来源？一个来源一个叶子。
 #
 # 来源往 aor.agent.skills 里加条目，harness 原样安装（见 ../harness/ 各叶子的 skills），所以同一个 skill 在
-# 各 harness 上是同一份内容。别的 trait 自带的 skill 也加到这里（如 trait/cli/hardware 的 gpu-wait），
+# 各 harness 上是同一份内容。别的 trait 自带的 skill 也加到这里，
 # 不必知道本机有哪些 harness。
 #
 # skill 从来源到被某个 Role 使用，经过三层，每层只对上一层的产物做改动：

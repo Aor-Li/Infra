@@ -22,7 +22,6 @@
       };
       ai.automation.sharedPaths = [ "/nfs" ];
       ai.automation.sharedAccounts = "/nfs/aor/.infra/agent/accounts";
-      ai.instructions.sharedDirectory = "/nfs/aor/.infra/agent/instructions";
 
       # 服务器用途，不要 Music / Videos / Public 这些 XDG 用户目录
       system.xdg.userDirs = false;
@@ -48,13 +47,11 @@
           "dgx0028"
           "dgx0031"
         ];
-        arenaRegistry = "/nfs/aor/arena/registry";
       };
     };
   };
 
   den.aspects."aor@turbo-ai".includes = [
-    den.aspects.ai.instructions
     den.aspects.repo.notes
     den.aspects.dev.tool.harbor
     # 常驻个人 Rex server，Mac 端经 SSH 隧道连入（见 multiplexer/rex.nix）

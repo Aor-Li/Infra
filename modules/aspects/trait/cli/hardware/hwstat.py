@@ -1,22 +1,17 @@
 """hwstat: 并发 ssh 到一组主机，汇总 CPU / 内存 / GPU 使用情况与占用用户。"""
 
 import argparse
-import base64
-import glob
 import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
 
 HOSTS = json.loads(r"""@HOSTS@""")  # 查询范围：只在 nix 里逐台写明，命令行不能增减
-ARENA_REGISTRY = json.loads(r'''@ARENA@''')  # arena registry 目录（null = 不读），--tasks / --wait 用
 RETIRING = set(json.loads(r"""@RETIRING@"""))  # 集群迁移中会被移除的主机，表格里打标
 RETIRING_MARK = "▲ 将移除"
 
@@ -46,16 +41,12 @@ if command -v nvidia-smi >/dev/null 2>&1; then
   for pid in $(printf '%s' "$pids" | tr , ' '); do
     [ "$(ps -o user= -p "$pid" 2>/dev/null)" = "$me" ] || continue
     root=$pid
-    chain=$pid
     comm=$(ps -o comm= -p "$pid")
     while :; do
       pp=$(ps -o ppid= -p "$root" 2>/dev/null | tr -d ' ')
       [ -n "$pp" ] && [ "$pp" -gt 1 ] && [ "$(ps -o comm= -p "$pp")" = "$comm" ] || break
       root=$pp
-      chain="$chain,$pp"
     done
-    # 中间层进程（如编排脚本拉起的各角色）的 pid 也要报，arena 登记常记的是它们
-    echo "JPIDS $root $chain"
     echo "JOB $pid $root $(readlink "/proc/$root/cwd" 2>/dev/null)"
     printf 'JCMD %s ' "$root"
     tr '\0' ' ' < "/proc/$root/cmdline" 2>/dev/null | cut -c1-2000
@@ -109,7 +100,7 @@ def probe(host, timeout):
 def parse(out):
     r = {"nproc": 0, "load": None, "mem": None, "cpu": None,
          "cpu_users": {}, "gpus": [], "apps": [], "pid_user": {}, "has_gpu": True,
-         "job_of": {}, "job_cwd": {}, "job_cmd": {}, "job_pids": {}}
+         "job_of": {}, "job_cwd": {}, "job_cmd": {}}
     for line in out.splitlines():
         tag, _, rest = line.partition(" ")
         f = rest.split()
@@ -139,8 +130,6 @@ def parse(out):
                 pid, root, *cwd = rest.split(" ", 2)
                 r["job_of"][pid] = root
                 r["job_cwd"][root] = cwd[0].strip() if cwd else ""
-            elif tag == "JPIDS":
-                r["job_pids"].setdefault(f[0], set()).update(f[1].split(","))
             elif tag == "JCMD":
                 root, _, cmd = rest.partition(" ")
                 r["job_cmd"][root] = cmd.strip()
@@ -211,18 +200,6 @@ def host_ranges(hosts):
     return " ".join(out)
 
 
-def parse_cards(spec):
-    """'dgx0026:0-1,3' -> ('dgx0026', {0, 1, 3})；'dgx0019' -> ('dgx0019', None) 表示整机。"""
-    host, _, idx = spec.partition(":")
-    if not idx:
-        return host, None
-    out = set()
-    for part in idx.split(","):
-        a, _, b = part.partition("-")
-        out.update(range(int(a), int(b or a) + 1))
-    return host, out
-
-
 def bar(pct, n, st, dim=False):
     """水平条：n 格宽，1/8 格精度，空余部分是暗色轨道。"""
     if pct is None:
@@ -279,17 +256,15 @@ def analyze(r):
         name = r["pid_user"].get(pid, "?")
         if name not in owners.setdefault(idx, []):
             owners[idx].append(name)
-    jobs = {}  # 任务根进程 pid -> {root, gpus, pids, cwd, cmd, name}
+    jobs = {}  # 任务根进程 pid -> {root, gpus, cwd, cmd, name}
     for uuid, pid in r["apps"]:
         root = r["job_of"].get(pid)
         if root is None or uuid not in uuid_idx:
             continue
         cmd = r["job_cmd"].get(root, "")
-        j = jobs.setdefault(root, {"root": root, "gpus": set(), "pids": {root}, "cwd": r["job_cwd"].get(root, ""),
+        j = jobs.setdefault(root, {"root": root, "gpus": set(), "cwd": r["job_cwd"].get(root, ""),
                                    "cmd": cmd, "name": task_name(cmd)})
         j["gpus"].add(uuid_idx[uuid])
-        j["pids"].add(pid)
-        j["pids"] |= r["job_pids"].get(root, set())
     r["jobs"] = sorted(jobs.values(), key=lambda j: min(j["gpus"]))
     job_of_card = {i: j for j in r["jobs"] for i in j["gpus"]}
     for g in r["gpus"]:
@@ -436,36 +411,6 @@ def render(hosts, results, args, st):
     return out, bool(failed)
 
 
-def load_claims():
-    """读 arena registry 当前占用（不含 archive/）：host -> [claim]。只要带 gpus 的登记。"""
-    claims = {}
-    if not ARENA_REGISTRY:
-        return claims
-    for path in sorted(glob.glob(os.path.join(ARENA_REGISTRY, "*.md"))):
-        try:
-            with open(path, encoding="utf-8") as fh:
-                m = re.match(r"---\n(.*?)\n---", fh.read(), re.S)
-        except OSError:
-            continue
-        if not m:
-            continue
-        meta = {}
-        for ln in m.group(1).splitlines():
-            k, sep, v = ln.partition(":")
-            if sep:
-                meta[k.strip()] = v.strip()
-        try:
-            gpus = {int(x) for x in meta.get("gpus", "").split(",") if x.strip()}
-            expires = datetime.fromisoformat(meta["expires"]) if meta.get("expires") else None
-        except ValueError:
-            continue
-        if gpus and meta.get("host"):
-            claims.setdefault(meta["host"], []).append({
-                "gpus": gpus, "pid": meta.get("pid", ""), "title": meta.get("title", ""),
-                "agent": meta.get("agent", ""), "expires": expires, "resource": meta.get("resource", "")})
-    return claims
-
-
 def wrap(text, w):
     """按显示宽度折行。优先在空格处断，长词（路径）在 / - _ , 之后断，实在不行硬断。"""
     lines, cur = [], ""
@@ -533,26 +478,10 @@ def split_cmd(cmd, cwd):
 
 
 def render_tasks(hosts, results, args, st):
-    """--tasks：每个自己的 GPU 任务一个块，列出工作目录 / 命令 / 解释器 / 对应的 arena 登记。
-
-    登记与任务的对应：pid 精确命中优先；没有命中时退而按卡号重叠，但只认未过期的登记。
-    """
-    now = datetime.now(timezone.utc)
-    claims = load_claims()
+    """--tasks：每个自己的 GPU 任务一个块，列出工作目录 / 命令 / 解释器。"""
     by_host = {h: r for h, r, err in results if not err}
     term = shutil.get_terminal_size((120, 24)).columns if sys.stdout.isatty() else 120
     label_w = 7
-
-    def live(c):
-        return not c["expires"] or c["expires"] >= now
-
-    def claim_meta(c):
-        bits = [c["agent"]] if c["agent"] else []
-        if c["expires"] and not live(c):
-            return st(" · ".join(bits + ["已过期"]), "31")
-        if c["expires"]:
-            bits.append("至 " + c["expires"].astimezone().strftime("%m-%d %H:%M"))
-        return st(" · ".join(bits), "32")
 
     def block(gutter, header, right, fields):
         """header 行 + 若干 (标签, [行], 续行缩进) 字段，左侧一条彩色竖线。"""
@@ -570,32 +499,18 @@ def render_tasks(hosts, results, args, st):
         out.append(st("╰─", gutter))
         return out
 
-    out, used, tasks = [], set(), []
+    tasks = []
     for host in hosts:
         r = by_host.get(host)
         if not r:
             continue
         analyze(r)
-        hc = claims.get(host, [])
         for j in r["jobs"]:
-            hit = [c for c in hc if c["pid"] in j["pids"]] or [c for c in hc if live(c) and c["gpus"] & j["gpus"]]
-            used.update(id(c) for c in hit)
-            tasks.append((host, j, hit))
+            tasks.append((host, j))
 
-    n_gpu = sum(len(j["gpus"]) for _, j, _ in tasks)
-    unclaimed = sum(1 for _, _, hit in tasks if not hit)
-    orphan = [(h, c) for h in hosts for c in claims.get(h, []) if id(c) not in used and h in by_host]
-    alive = [(h, c) for h, c in orphan if live(c)]
-    stale = len(orphan) - len(alive)
-
-    summary = [f"自己的 GPU 任务 {st(str(len(tasks)), '1')} 个，共 {st(str(n_gpu), '1')} 卡"]
-    if unclaimed:
-        summary.append(st(f"{unclaimed} 个未在 arena 登记", "33"))
-    if alive:
-        summary.append(st(f"{len(alive)} 条登记没见到进程", "33"))
-    out += ["，".join(summary), ""]
-
-    for host, j, hit in tasks:
+    n_gpu = sum(len(j["gpus"]) for _, j in tasks)
+    out = [f"自己的 GPU 任务 {st(str(len(tasks)), '1')} 个，共 {st(str(n_gpu), '1')} 卡", ""]
+    for host, j in tasks:
         exe, cmd_lines = split_cmd(j["cmd"], j["cwd"])
         header = st(host, "1") + "  " + st(f"GPU {ranges(j['gpus'])}", "36") + "  " + st(j["name"], "1")
         if host in RETIRING:
@@ -603,24 +518,11 @@ def render_tasks(hosts, results, args, st):
         fields = [("目录", [j["cwd"] or "?"], 0), ("命令", cmd_lines, 2)]
         if exe and "/" in exe:
             fields.append(("环境", [exe], 0))
-        if hit:
-            for c in hit:
-                title = c["title"].replace(j["cwd"].rstrip("/") + "/", "./") if j["cwd"] else c["title"]
-                fields.append(("arena", [claim_meta(c), title], 0))
-        else:
-            fields.append(("arena", [st("未登记", "33")], 0))
-        out += block("36" if hit else "33", header, st(f"pid {j['root']}", "2"), fields)
+        out += block("36", header, st(f"pid {j['root']}", "2"), fields)
         out.append("")
     if not tasks:
         out += [st("没有自己的 GPU 任务", "2"), ""]
 
-    for h, c in alive:
-        header = st(h, "1") + "  " + st(f"GPU {ranges(c['gpus'])}", "36") + "  " + st("登记了但没见到进程", "1;33")
-        fields = [("arena", [claim_meta(c), c["title"]], 0), ("释放", [f"arena release {c['resource']}"], 0)]
-        out += block("33", header, "", fields)
-        out.append("")
-    if stale:
-        out.append(st(f"arena 中另有 {stale} 条已过期、且对不上任何进程的 GPU 登记，建议 release", "33"))
     failed = [h for h, _, err in results if err]
     return out, bool(failed)
 
@@ -630,169 +532,22 @@ def collect(hosts, args):
         return list(ex.map(lambda h: probe(h, args.timeout), hosts))
 
 
-# ---- --wait：等指定的卡全部空出来 ----------------------------------------------------------
-#
-# 等待期间用 OSC 7501（Program Status Protocol）把所在终端标成 blocked，Rex 等终端因此能把
-# 「卡在等 GPU」和「正在干活」区分开。agent 从后台 / 管道里调用时自己没有终端，所以沿进程链
-# 往上找最外层那个有终端的祖先：Rex pane 里的 shell（或 docker exec / ssh 进去后的那一层）。
-# 不取最近的那个，是因为 Codex 会给命令单独开一个 pty，那个 pty 不通往 Rex。
-
-def outer_tty():
-    """沿父进程链往上，返回最外层祖先的终端设备路径；都没有终端则返回 None。"""
-    pid, found = os.getpid(), None
-    while pid > 1:
-        for fd in (0, 1, 2):
-            try:
-                path = os.readlink(f"/proc/{pid}/fd/{fd}")
-            except OSError:
-                continue
-            if path.startswith("/dev/pts/") or path.startswith("/dev/tty"):
-                found = path
-                break
-        try:
-            with open(f"/proc/{pid}/stat") as fh:
-                # comm 可能含空格和括号，ppid 在最后一个 ')' 之后的第二个字段
-                pid = int(fh.read().rpartition(")")[2].split()[1])
-        except (OSError, ValueError, IndexError):
-            break
-    return found
-
-
-class TermStatus:
-    """OSC 7501 子记录 gpu-wait/<pid>。不带 app，沿用根记录（claude-code / codex）的 app。"""
-
-    def __init__(self):
-        self.tty = outer_tty()
-        self.id = f"gpu-wait/{os.getpid()}"
-        self.last = None
-
-    def _send(self, body):
-        if not self.tty:
-            return
-        try:
-            with open(self.tty, "w") as fh:
-                fh.write(f"\033]7501;{body}\033\\")
-        except OSError:
-            pass
-
-    def blocked(self, msg):
-        # msg 必须是单行、不含控制字符
-        msg = re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", msg)[:160]
-        if msg == self.last:
-            return
-        self.last = msg
-        b64 = lambda t: base64.b64encode(t.encode()).decode()  # noqa: E731
-        self._send(f"state=blocked:id={self.id}:title={b64('GPU')}:msg={b64(msg)}")
-
-    def clear(self):
-        if self.last is not None:
-            self._send(f"state=clear:id={self.id}")
-            self.last = None
-
-
-def busy_cards(specs, args, now):
-    """探测一次，返回 [(host, idx, 原因)]：仍被占用的卡；连不上的主机整体算作占用。"""
-    want = {}  # host -> None(整机) | set(idx)
-    for spec in specs:
-        host, idxs = parse_cards(spec)
-        prev = want.get(host, set())
-        want[host] = None if idxs is None or prev is None else prev | idxs
-    claims = {} if args.ignore_arena else load_claims()
-    busy = []
-    for host, r, err in collect(list(want), args):
-        if err:
-            busy.append((host, None, f"探测失败：{err}"))
-            continue
-        analyze(r)
-        idxs = want[host]
-        gpus = {g["idx"]: g for g in r["gpus"]}
-        for i in sorted(gpus if idxs is None else idxs):
-            g = gpus.get(i)
-            if g is None:
-                busy.append((host, i, "没有这张卡"))
-            elif not g["idle"]:
-                who = ",".join(g["owners"]) or f"显存 {g['used'] or 0:.0f} MiB"
-                busy.append((host, i, who))
-            else:
-                hit = [c for c in claims.get(host, []) if i in c["gpus"] and (not c["expires"] or c["expires"] >= now)]
-                if hit:
-                    busy.append((host, i, "arena：" + (hit[0]["agent"] or hit[0]["title"] or "已登记")))
-    return busy
-
-
-def describe(busy):
-    """[(host, idx, why)] -> 'dgx0011 gpu0-1 (alice), gpu3 (arena：codex)'，按主机、原因合并。"""
-    by = {}
-    for host, i, why in busy:
-        by.setdefault(host, {}).setdefault(why, []).append(i)
-    parts = []
-    for host, whys in by.items():
-        cards = [("整机" if None in idxs else "gpu" + ranges(idxs)) + f"（{why}）" for why, idxs in whys.items()]
-        parts.append(host + " " + "，".join(cards))
-    return "；".join(parts)
-
-
-def wait_free(specs, args):
-    status = TermStatus()
-
-    def stop(signum, _frame):
-        raise SystemExit(128 + signum)
-
-    for sig in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(sig, stop)
-    deadline = time.time() + args.max_wait if args.max_wait else None
-    try:
-        while True:
-            busy = busy_cards(specs, args, datetime.now(timezone.utc))
-            if not busy:
-                print(f"gpu-wait: {' '.join(specs)} 已空闲", file=sys.stderr)
-                return 0
-            what = describe(busy)
-            status.blocked("等待 GPU：" + what)
-            print(time.strftime("%H:%M:%S") + f" gpu-wait: 仍被占用 {what}", file=sys.stderr, flush=True)
-            if deadline and time.time() + args.interval > deadline:
-                print(f"gpu-wait: 等待超过 {args.max_wait:g}s，放弃", file=sys.stderr)
-                return 2
-            time.sleep(args.interval)
-    except KeyboardInterrupt:
-        return 130
-    finally:
-        status.clear()
-
-
 def main():
     ap = argparse.ArgumentParser(
         description=f"并发查看查询范围内 {len(HOSTS)} 台主机的 GPU（每卡一行）与 CPU 使用情况。"
                     "查询范围只在 nix 的 settings.cli.hardware.hosts 里定义。")
-    ap.add_argument("cards", nargs="*", help="仅 --wait：要等的卡（dgx0019 / dgx0019:0-3,6），主机必须在查询范围内")
     ap.add_argument("-f", "--free", action="store_true", help="只显示空闲卡")
-    ap.add_argument("-T", "--tasks", action="store_true", help="改为逐个列出自己的 GPU 任务：完整命令 / 工作目录 / arena 登记")
+    ap.add_argument("-T", "--tasks", action="store_true", help="改为逐个列出自己的 GPU 任务：完整命令 / 工作目录 / 解释器")
     ap.add_argument("-v", "--verbose", action="store_true", help="附带每台主机的 CPU 用户")
     ap.add_argument("-w", "--watch", type=float, metavar="SEC", help="每 SEC 秒刷新一次（Ctrl-C 退出）")
     ap.add_argument("-j", "--jobs", type=int, default=32, help="并发 ssh 数（默认 32）")
     ap.add_argument("-t", "--timeout", type=int, default=30, help="单台主机超时秒数（默认 30）")
     ap.add_argument("--no-color", action="store_true", help="关闭颜色")
-    wait = ap.add_argument_group("等待模式（gpu-wait）")
-    wait.add_argument("--wait", action="store_true",
-                      help="把位置参数当作卡（dgx0019 / dgx0019:0-3,6），阻塞到它们全部空闲后返回 0；"
-                           "等待期间把终端标成 blocked（OSC 7501）")
-    wait.add_argument("-i", "--interval", type=float, default=30, metavar="SEC", help="--wait 的探测间隔（默认 30）")
-    wait.add_argument("--max-wait", type=float, metavar="SEC", help="--wait 最多等这么久，超时返回 2")
-    wait.add_argument("--ignore-arena", action="store_true", help="--wait 不把 arena 里未过期的登记算作占用")
     args = ap.parse_args()
 
     scope = "settings.cli.hardware.hosts"
     if not HOSTS:
         ap.error(f"没有查询范围：{scope} 是空的")
-    if args.wait:
-        if not args.cards:
-            ap.error("--wait 需要至少一个卡规格，如 dgx0019:0-7")
-        outside = [h for h in dict.fromkeys(parse_cards(c)[0] for c in args.cards) if h not in HOSTS]
-        if outside:
-            ap.error(f"{' '.join(outside)} 不在查询范围内（{scope}）")
-        return wait_free(args.cards, args)
-    if args.cards:
-        ap.error(f"查询范围只在 nix 里定义（{scope}），这里不接受主机参数")
     hosts = HOSTS
     st = Style(not args.no_color and sys.stdout.isatty() and "NO_COLOR" not in os.environ)
 
