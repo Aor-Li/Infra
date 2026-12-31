@@ -7,18 +7,19 @@
 # 账号、登录、权限与 Run 回报沿用各自适配器。直接启动和 --bare 使用日常的 skill 与插件。
 # 术语与其余取舍见 ../automation/automation.nix。
 #
-# ── 能力逐 Role 点名 ──────────────────────────────────────────────────────────────────────────
+# ── 原生能力与拓展能力 ──────────────────────────────────────────────────────────────────────────
 #
 # Role 的上下文默认最小，能力按需要给。带 Role 的 Run 里有两类能力，处理方式不同：
-#   harness 自带的   内置工具、内置子 agent 等。按 harness 的原生默认配置运行，不逐项控制：各家能控制的
-#                    粒度不一样，偏离默认配置的行为也更难预料。
-#   经 Infra 加进来的  skill 和 MCP server。由 Role 的定义逐项点名，没有点名的一律不带；日常会话里装了什么
-#                    不会顺带进来。
-# 点名什么看 Role 的层次：orchestrator 这类高层 Role 要按用户的整体工作计划派活、把进展记回去，可以带上读写
-# 计划的能力（Todoist 之类）；底层的开发与验收 Role 不带——看不到整体计划，它更专注手上的局部任务。
+#   原生能力  harness 有效执行所必需的内置能力（内置工具、内置子 agent 等）。--bare 和各个 Role 通用，按
+#             harness 的原生默认配置运行，不逐项控制。
+#   拓展能力  与具体任务场景相关、经 Infra 加进 harness 的能力（skill 和 MCP server）。Role 按自己的任务
+#             场景显式引入，没有点名的一律不带；日常会话里装了什么不会顺带进来。
+# 引入哪些拓展能力看 Role 的层次：orchestrator 这类高层 Role 要按用户的整体工作计划派活、把进展记回去，
+# 可以带上读写计划的能力（Todoist 之类）；底层的开发与验收 Role 不带——看不到整体计划，它更专注手上的
+# 局部任务。
 #   skill   skills 字段点名；带 Role 启动时关闭日常 skill 清单。
 #   MCP     还没有字段，所有 Role 都不带（见下面的 TODO）。
-# access、subagents、delegates 管的是权限与委派，不是为了缩小上下文，不属于这条原则。
+# access、subagents、delegates 管的是权限与委派，不是为了缩小上下文，不属于拓展能力。
 #
 # TODO: 给 Role 加 mcp 字段（和 skills 一样从 aor.agent.mcp 里点名），harness 只带点名的 server：
 #   Claude  保留 --strict-mcp-config 和关 hm 插件，另用 --mcp-config 逐个写入点名 server 的包装脚本。

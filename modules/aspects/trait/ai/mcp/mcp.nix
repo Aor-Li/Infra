@@ -46,7 +46,7 @@
 # ── 受管 Run ──────────────────────────────────────────────────────────────────────────────────
 #
 # 表里的 server 和 skill 一样，要由 Role 逐个点名才带，没有点名的不带；原则见 ../role/role.nix 的
-# 「能力逐 Role 点名」。--bare 不带 Role，和日常会话一样带着全部 server。
+# 「原生能力与拓展能力」。--bare 不带 Role，和日常会话一样带着全部 server。
 # FIXME: 带 Role 的受管 Run（`infra agent`）现在用不了表里的任何 server，Role 还没有点名的办法：
 #   Claude  --strict-mcp-config 不加载 personal plugin 带进来的 server，../harness/claude/role-launch.py
 #           又把 hm 这个插件整个关掉，两处各自单独就挡得住。
