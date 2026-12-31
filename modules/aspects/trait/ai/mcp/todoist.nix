@@ -98,7 +98,7 @@
 # 第 5 段：打通使用流程（不急）
 # TODO: 定 agent 认领任务与自动更新进度的约定：认领怎么表示（移到「进行中」、加评论还是指派），进度写在
 #   哪（评论、子任务勾选还是描述），哪些改动要先问用户。定下来后决定它是 skill、Role 的说明还是 Notes 的
-#   lifecycle，以及受管 Run 要不要带 MCP（../mcp.nix 的 TODO）。
+#   lifecycle。受管 Run 里只有高层 Role 带本 server（原则与待办见 ../role/role.nix 的「能力逐 Role 点名」）。
 # TODO: 在 Notes 的 lifecycles/task.md 写下 agent 建 Task 笔记并与任务互相链接的步骤（从任务读归属、
 #   跑关联检查、笔记命名、链接的格式）。
 # TODO: turbo-ai 怎么拿到 Todoist：单独的 Todoist 账号、经个人机器中转、还是改用托管版的 OAuth。
